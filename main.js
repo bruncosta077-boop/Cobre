@@ -167,7 +167,7 @@ function walk(dir, out = []) {
 
 async function readTrack(p) {
   const base = path.basename(p, path.extname(p));
-  const t = { path: p, url: mediaUrl(p), title: base, artist: '', album: '', no: 0, dur: 0, fmt: path.extname(p).slice(1).toUpperCase(), hi: false, spec: '', year: 0, genre: '', sr: 0, bits: 0, hr: false, v: 3 };
+  const t = { path: p, url: mediaUrl(p), title: base, artist: '', album: '', no: 0, dur: 0, fmt: path.extname(p).slice(1).toUpperCase(), codec: '', hi: false, spec: '', year: 0, genre: '', sr: 0, bits: 0, hr: false, v: 3 };
   try {
     const m = await mm.parseFile(p, { skipCovers: true });
     t.title = m.common.title || base;
@@ -179,6 +179,7 @@ async function readTrack(p) {
     t.genre = (m.common.genre || [])[0] || '';
     t.hi = !!m.format.lossless;
     const f = m.format;
+    t.codec = f.codec || t.fmt;
     t.sr = f.sampleRate || 0; t.bits = f.bitsPerSample || 0;
     t.hr = !!f.lossless && ((f.bitsPerSample || 0) >= 24 || (f.sampleRate || 0) >= 88200);
     t.spec = f.lossless

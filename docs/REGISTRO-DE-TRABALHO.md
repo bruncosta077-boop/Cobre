@@ -1,5 +1,12 @@
 # Registro de trabalho — Cobre Desktop
 
+## 2026-11-28 — compartilhar qualidade de áudio com Cobre TV 3.19.3
+
+- Ampliei a resposta autenticada `/v1/library` com formato do arquivo, codec, bitrate, sample rate, bit depth, lossless, Hi-Res e a especificação calculada no scanner do Desktop.
+- Adicionei uma projeção explícita de campos públicos; caminhos absolutos e URLs locais permanecem fora da resposta. Valores numéricos são limitados e textos truncados.
+- Mantive compatibilidade com caches antigos: o formato usa a extensão e a qualidade existente no campo `spec`; não é preciso apagar a biblioteca nem forçar a leitura de todas as faixas.
+- Adicionei testes unitários para FLAC, MP3 e campos privados/valores inválidos. `npm test`: 26 passaram, 0 falhas e 2 testes de empacotamento foram pulados por dependerem de artefatos; `npm audit --audit-level=moderate`: zero vulnerabilidades. Empacotamento Windows e CI/publicação ainda pendentes.
+
 ## 2026-11-22 — manutenção e player 3.14.0
 
 - Corrigida a apresentação da duração e a barra de busca para usar os metadados locais quando Chromium retorna duração zero, `NaN` ou infinita; o mesmo tempo agora orienta a transição entre faixas. Testes unitários cobrem as durações finitas e inválidas.

@@ -7,6 +7,7 @@ const { createDiscoveryService, findTailscaleIPv4 } = require('./desktop-discove
 const { pipeline } = require('stream');
 const parseByteRange = require('./byte-range');
 const { createHostGrantAuthorizer } = require('./host-grant-access');
+const { publicLibraryTrack } = require('./desktop-library-api');
 module.exports = function (X) {
   const { app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin, H } = X;
   const { curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB } = H;
@@ -292,7 +293,7 @@ module.exports = function (X) {
     const T = rtracks();
     if (u.pathname === '/v1/library') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      return res.end(JSON.stringify({ tracks: T.map((t, i) => ({ id: i, title: t.title, artist: t.artist, album: t.album, year: t.year, genre: t.genre, durationSeconds: Math.round(t.dur || 0), trackNumber: t.no || 0 })) }));
+      return res.end(JSON.stringify({ tracks: T.map(publicLibraryTrack) }));
     }
     if (u.pathname === '/v1/now-playing') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });

@@ -1,5 +1,12 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.19.3 — qualidade de áudio disponível na biblioteca da TV
+
+- A API autorizada `/v1/library` agora inclui formato, codec quando disponível, bitrate, sample rate, profundidade de bits, lossless/Hi-Res e a especificação de qualidade já lida pelo Desktop.
+- A resposta pública contém apenas metadados necessários ao player; caminho local, URL de arquivo e outros campos internos não são serializados.
+- O Cobre TV mostra formato e qualidade reais da faixa atual, sem inferir esses dados quando a versão antiga do Desktop não os fornece.
+- A projeção da API tem testes para FLAC Hi-Res, MP3 e ausência de metadados; resposta segue retrocompatível para clientes antigos.
+
 ## 3.19.2 — instruções claras para conectar a TV
 
 - Atualiza a Conta Cobre para explicar o fluxo entre os três apps: leia o QR da TV no Mobile, depois aprove no Desktop o pedido de acesso à biblioteca.
