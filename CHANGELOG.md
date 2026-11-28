@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.19.2 — instruções claras para conectar a TV
+
+- Atualiza a Conta Cobre para explicar o fluxo entre os três apps: leia o QR da TV no Mobile, depois aprove no Desktop o pedido de acesso à biblioteca.
+- Remove a instrução antiga que dizia que a conexão da TV seria habilitada em uma etapa futura.
+
 ## 3.19.1 — aprovação mais perto da conexão
 
 - O botão Conexões informa se há pedidos de acesso pendentes.
