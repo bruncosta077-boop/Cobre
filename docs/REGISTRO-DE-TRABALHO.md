@@ -5,6 +5,7 @@
 - Ampliei a resposta autenticada `/v1/library` com formato do arquivo, codec, bitrate, sample rate, bit depth, lossless, Hi-Res e a especificação calculada no scanner do Desktop.
 - Adicionei uma projeção explícita de campos públicos; caminhos absolutos e URLs locais permanecem fora da resposta. Valores numéricos são limitados e textos truncados.
 - Mantive compatibilidade com caches antigos: o formato usa a extensão e a qualidade existente no campo `spec`; não é preciso apagar a biblioteca nem forçar a leitura de todas as faixas.
+- Faixas M4A antigas que ainda não guardam codec serão reanalisadas na próxima varredura; outros formatos mantêm o cache existente.
 - Adicionei testes unitários para FLAC, MP3 e campos privados/valores inválidos. `npm test`: 26 passaram, 0 falhas e 2 testes de empacotamento foram pulados por dependerem de artefatos; `npm audit --audit-level=moderate`: zero vulnerabilidades. Empacotamento Windows e CI/publicação ainda pendentes.
 
 ## 2026-11-22 — manutenção e player 3.14.0

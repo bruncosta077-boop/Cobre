@@ -167,7 +167,7 @@ function walk(dir, out = []) {
 
 async function readTrack(p) {
   const base = path.basename(p, path.extname(p));
-  const t = { path: p, url: mediaUrl(p), title: base, artist: '', album: '', no: 0, dur: 0, fmt: path.extname(p).slice(1).toUpperCase(), codec: '', hi: false, spec: '', year: 0, genre: '', sr: 0, bits: 0, hr: false, v: 3 };
+  const t = { path: p, url: mediaUrl(p), title: base, artist: '', album: '', no: 0, dur: 0, fmt: path.extname(p).slice(1).toUpperCase(), codec: path.extname(p).slice(1).toUpperCase(), hi: false, spec: '', year: 0, genre: '', sr: 0, bits: 0, hr: false, v: 3 };
   try {
     const m = await mm.parseFile(p, { skipCovers: true });
     t.title = m.common.title || base;
@@ -211,7 +211,8 @@ ipcMain.handle('scan', async (_e, dir) => {
     let st;
     try { st = fs.statSync(f); } catch { continue; }
     const o = old.get(f);
-    if (o && o.v === 3 && o.mtime === st.mtimeMs && o.size === st.size) out.push(o); else todo.push([f, st]);
+    const needsM4aCodec = path.extname(f).toLowerCase() === '.m4a' && !o?.codec;
+    if (o && o.v === 3 && !needsM4aCodec && o.mtime === st.mtimeMs && o.size === st.size) out.push(o); else todo.push([f, st]);
   }
   const changed = todo.length > 0 || out.length !== old.size;
   for (let i = 0; i < todo.length; i += 25) {

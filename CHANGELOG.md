@@ -3,6 +3,7 @@
 ## 3.19.3 — qualidade de áudio disponível na biblioteca da TV
 
 - A API autorizada `/v1/library` agora inclui formato, codec quando disponível, bitrate, sample rate, profundidade de bits, lossless/Hi-Res e a especificação de qualidade já lida pelo Desktop.
+- Arquivos M4A já indexados sem codec serão reanalisados no próximo reescaneamento para distinguir ALAC de AAC, sem forçar uma releitura completa da biblioteca.
 - A resposta pública contém apenas metadados necessários ao player; caminho local, URL de arquivo e outros campos internos não são serializados.
 - O Cobre TV mostra formato e qualidade reais da faixa atual, sem inferir esses dados quando a versão antiga do Desktop não os fornece.
 - A projeção da API tem testes para FLAC Hi-Res, MP3 e ausência de metadados; resposta segue retrocompatível para clientes antigos.
