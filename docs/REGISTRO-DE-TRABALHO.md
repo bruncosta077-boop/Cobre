@@ -1,5 +1,10 @@
 # Registro de trabalho — Cobre Desktop
 
+## 2026-11-29 — Cobre Desktop 3.19.4: faixa atual dos aparelhos Cobre ID
+
+- A tela de dispositivos da Conta Cobre mostra a faixa e o artista publicados por Mobile e TV quando estão online; a exibição usa texto simples e não recebe mídia nem caminhos locais.
+- Validação: 28 testes (26 passaram e 2 foram ignorados conforme previsto); instalador, ZIP portátil e pacote de atualização Windows compilados.
+
 ## 2026-11-28 — compartilhar qualidade de áudio com Cobre TV 3.19.3
 
 - Ampliei a resposta autenticada `/v1/library` com formato do arquivo, codec, bitrate, sample rate, bit depth, lossless, Hi-Res e a especificação calculada no scanner do Desktop.

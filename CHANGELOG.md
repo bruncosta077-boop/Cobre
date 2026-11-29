@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.19.4 — reprodução dos aparelhos Cobre ID
+
+- A lista da Conta Cobre mostra, junto ao estado de cada aparelho, a faixa e o artista informados pelo Mobile ou pela TV enquanto estão online.
+- Os nomes são exibidos como texto simples. O Desktop não recebe nem guarda caminhos de arquivo, tokens ou áudio pelo estado compartilhado.
+- Validação local: 28 testes passaram (26 aprovados e 2 ignorados por condição prevista); instalador Windows, ZIP portátil e pacote de atualização compilados.
+
 ## 3.19.3 — qualidade de áudio disponível na biblioteca da TV
 
 - A API autorizada `/v1/library` agora inclui formato, codec quando disponível, bitrate, sample rate, profundidade de bits, lossless/Hi-Res e a especificação de qualidade já lida pelo Desktop.

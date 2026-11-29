@@ -23,7 +23,11 @@ async function drawDevices() {
     const n = document.createElement('div'); n.className = 'n';
     const b = document.createElement('b'); b.textContent = d.name + (d.current ? ' (este)' : '');
     const s = document.createElement('span'); s.className = 'small mu';
-    s.textContent = (TYPES[d.type] || d.type) + ' · ' + (d.online ? 'online' : 'offline, visto ' + ago(d.lastSeen));
+    const track = d.online && d.meta && d.meta.nowPlaying;
+    const current = track && track.title && track.artist
+      ? ` · ${track.playing ? 'Tocando' : 'Pausado'}: ${track.title} — ${track.artist}`
+      : '';
+    s.textContent = (TYPES[d.type] || d.type) + ' · ' + (d.online ? 'online' : 'offline, visto ' + ago(d.lastSeen)) + current;
     n.append(b, s); row.append(dot, n);
     if (!d.current) {
       const x = document.createElement('button'); x.textContent = 'Remover';
