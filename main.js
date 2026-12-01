@@ -5,7 +5,8 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 const mm = require('music-metadata');
 
-const EXT = new Set(['.mp3', '.flac', '.wav', '.ogg', '.m4a', '.aac', '.opus']);
+const audioEngine = require('cobre-audio');
+const EXT = new Set(Object.keys(audioEngine.formats).map(ext => '.' + ext));
 protocol.registerSchemesAsPrivileged([{ scheme: 'cobre', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
 let win;
 let preferenceSnapshot = {};
@@ -124,7 +125,11 @@ function installAppProtocol() {
       if (url.pathname.startsWith('/media/')) {
         file = mediaById.get(url.pathname.slice('/media/'.length));
         if (!file || !fs.existsSync(file)) return new Response('Not found', { status: 404 });
-        return net.fetch(pathToFileURL(file).href, { headers: request.headers });
+        if (url.searchParams.get('compat') === '1') {
+          if (!EXT.has(path.extname(file).toLowerCase())) return new Response('Unsupported audio', { status: 415 });
+          file = await audioEngine.compatibleFile(file, path.join(app.getPath('userData'), 'decoded-audio'), request.signal);
+        }
+        return net.fetch(pathToFileURL(file).href, { headers: request.headers, signal: request.signal });
       }
       const relative = decodeURIComponent(url.pathname.replace(/^\//, '') || 'index.html');
       if (!APP_FILES.has(relative)) return new Response('Not found', { status: 404 });
@@ -498,7 +503,7 @@ ipcMain.on('open', (_e, u) => { if (/^https:\/\//.test(u)) shell.openExternal(u)
 let tray, quitting = false, bgOn = true;
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
-app.on('before-quit', () => { quitting = true; });
+app.on('before-quit', () => { quitting = true; audioEngine.stop(); });
 ipcMain.on('bg', (_e, v) => { bgOn = !!v; });
 ipcMain.on('quit', () => { quitting = true; app.quit(); });
 
@@ -544,7 +549,7 @@ app.whenReady().then(() => {
 });
 
 app.on('will-quit', () => globalShortcut.unregisterAll());
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => { if (win) app.quit(); });
 
 let cobreFeatures = {}, cobreIdentity = {};
 try { cobreIdentity = require('./cobre-id-main').init({ app, ipcMain, BrowserWindow, safeStorage, version: app.getVersion(), remoteHostActive: () => Boolean(cobreFeatures.isRemoteActive?.()), remoteIdentityChanged: () => cobreFeatures.refreshDiscovery?.() }) || {}; } catch (e) { console.error('cobre-id', e); }

@@ -1,5 +1,10 @@
 # Registro de trabalho — Cobre Desktop
 
+## 2026-12-01 — Cobre Desktop 3.20.0
+
+- Acrescentada reprodução de compatibilidade com FFmpeg 8.1.4, compilado para áudio local e distribuído com o app. O fluxo preserva a biblioteca original e usa cache FLAC.
+- Em um perfil isolado do Electron, dez amostras chegaram ao fim pelo protocolo do aplicativo. Três arquivos M4A reais (ALAC, AAC e AC-3) também foram decodificados integralmente. Arquivos com DRM e variações não testadas permanecem fora da validação.
+
 ## 2026-11-29 — Cobre Desktop 3.19.4: faixa atual dos aparelhos Cobre ID
 
 - A tela de dispositivos da Conta Cobre mostra a faixa e o artista publicados por Mobile e TV quando estão online; a exibição usa texto simples e não recebe mídia nem caminhos locais.

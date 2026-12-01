@@ -1,0 +1,86 @@
+'use strict';
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { promisify } = require('node:util');
+const { gunzip } = require('node:zlib');
+const { spawn } = require('node:child_process');
+const formats = {
+  mp3:'audio/mpeg', flac:'audio/flac', wav:'audio/wav', ogg:'audio/ogg', oga:'audio/ogg',
+  m4a:'audio/mp4', m4b:'audio/mp4', aac:'audio/aac', opus:'audio/ogg', alac:'audio/mp4',
+  aif:'audio/aiff', aiff:'audio/aiff', aifc:'audio/aiff', wma:'audio/x-ms-wma', ape:'audio/ape',
+  wv:'audio/wavpack', dsf:'audio/dsf', dff:'audio/dff', caf:'audio/x-caf', tta:'audio/x-tta',
+  mpc:'audio/x-musepack', ac3:'audio/ac3', eac3:'audio/eac3', dts:'audio/vnd.dts', mka:'audio/x-matroska',
+  amr:'audio/amr', au:'audio/basic', tak:'audio/x-tak', oma:'audio/atrac', mp2:'audio/mpeg',
+};
+const sha = data => crypto.createHash('sha256').update(data).digest('hex');
+const jobs = new Map();
+const children = new Set();
+const engines = new Map();
+async function unpack(dir) {
+  const expected = require('./package.json').binarySHA256;
+  const exe = path.join(dir, 'ffmpeg-' + expected + '.exe');
+  if (await fs.readFile(exe).then(data => sha(data) === expected, () => false)) return exe;
+  const bytes = await promisify(gunzip)(await fs.readFile(path.join(__dirname, 'ffmpeg.gz')));
+  if (sha(bytes) !== expected) throw Error('Falha na integridade do decodificador');
+  const tmp = exe + '.' + crypto.randomUUID();
+  try { await fs.writeFile(tmp, bytes, { flag: 'wx' }); await fs.rename(tmp, exe); }
+  finally { await fs.rm(tmp, { force: true }); }
+  return exe;
+}
+function convert(exe, file, output) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(exe, ['-nostdin','-v','error','-xerror','-protocol_whitelist','file','-i',file,
+      '-map','0:a:0','-map_metadata','-1','-vn','-sn','-dn','-threads','2','-c:a','flac',
+      '-compression_level','0','-f','flac','-n',output], { windowsHide:true, stdio:'ignore' });
+    children.add(child);
+    const timer = setTimeout(() => child.kill(), 10 * 60 * 1000);
+    child.once('error', reject);
+    child.once('close', code => {
+      clearTimeout(timer); children.delete(child);
+      if (code === 0) resolve(); else reject(Error('Não foi possível decodificar a faixa'));
+    });
+  });
+}
+async function prune(dir, current) {
+  const entries = await fs.readdir(dir);
+  const cached = (await Promise.all(entries.filter(name => /^[a-f0-9]{64}\.flac$/.test(name)).map(async name => {
+    const file = path.join(dir,name);
+    const stat = await fs.stat(file).catch(() => null);
+    return stat && { file, bytes: stat.size, time: stat.mtimeMs };
+  }))).filter(Boolean).sort((a,b) => b.time-a.time);
+  let total = 0;
+  for (const entry of cached) {
+    total += entry.bytes;
+    if (total > 512*1024*1024 && entry.file !== current && !jobs.has(entry.file))
+      await fs.unlink(entry.file).catch(() => {});
+  }
+}
+async function compatibleFile(file, dir, signal) {
+  const stat = await fs.stat(file);
+  if (!stat.isFile()) throw Error('Arquivo de áudio indisponível');
+  await fs.mkdir(dir, { recursive:true });
+  const id = sha(JSON.stringify([file, stat.size, stat.mtimeMs]));
+  const out = path.join(dir,id+'.flac');
+  if (await fs.stat(out).then(s => s.size > 0, () => false)) return out;
+  while (!jobs.has(out) && jobs.size >= 2) {
+    signal?.throwIfAborted();
+    await Promise.race(jobs.values()).catch(() => {});
+  }
+  signal?.throwIfAborted();
+  if (!jobs.has(out)) {
+    const work = (async () => {
+      const tmp = out + '.' + crypto.randomUUID() + '.part';
+      try {
+        if (!engines.has(dir)) engines.set(dir, unpack(dir).catch(error => { engines.delete(dir); throw error; }));
+        await convert(await engines.get(dir), file, tmp);
+        await fs.rename(tmp,out);
+        await prune(dir,out).catch(() => {});
+        return out;
+      } finally { await fs.rm(tmp,{force:true}).catch(() => {}); }
+    })();
+    jobs.set(out,work.finally(() => jobs.delete(out)));
+  }
+  return jobs.get(out);
+}
+module.exports = { formats, compatibleFile, stop() { for (const child of children) child.kill(); } };

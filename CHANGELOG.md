@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.20.0 — reprodução de formatos de áudio
+
+- M4A com ALAC tem uma rota de reprodução por FLAC local. AAC usa a saída habitual, com uma segunda tentativa se o player recusar o arquivo.
+- A biblioteca reconhece AIFF/AIFC, WMA, APE, WavPack, DSF/DFF, CAF, TTA e Musepack. A preparação ocorre em outro processo e a cópia fica em cache para as próximas reproduções.
+- O original é preservado. DSD é reproduzido em PCM. Arquivos protegidos por DRM e variantes não reconhecidas podem não tocar.
+
 ## 3.19.4 — reprodução dos aparelhos Cobre ID
 
 - A lista da Conta Cobre mostra, junto ao estado de cada aparelho, a faixa e o artista informados pelo Mobile ou pela TV enquanto estão online.

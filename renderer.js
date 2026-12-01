@@ -132,6 +132,14 @@ let act = 0, audio = decks[0].el, nxt = null, swapTimer = null;
 const failedTracks = new Set();
 const trX = () => fx.tr === 'gapless' ? 0 : (+fx.tr || 0);
 
+const nativeFormats = new Set(['MP3','MP2','FLAC','WAV','OGG','OGA','M4A','M4B','AAC','OPUS']);
+function trackPlaybackUrl(t) {
+  return nativeFormats.has(t.fmt.toUpperCase()) && !/alac|apple lossless|ac-?3|dts/i.test(t.codec || '')
+    ? t.url : t.url + '?compat=1';
+}
+function requestPlay(el) {
+  el.play().catch(error => { if (error.name !== 'AbortError' && !el.error) toast('Não foi possível iniciar a reprodução.'); });
+}
 function swap(d, X) {
   const old = decks[act], now = ctx.currentTime, dur = Math.max(X, 0.03);
   act = decks.indexOf(d); audio = d.el;
@@ -139,7 +147,7 @@ function swap(d, X) {
   const up = Float32Array.from({ length: 64 }, (_, i) => Math.sin(i / 63 * Math.PI / 2));
   d.g.gain.setValueCurveAtTime(up, now, dur);
   old.g.gain.setValueCurveAtTime(Float32Array.from(up, (_, i) => Math.cos(i / 63 * Math.PI / 2)), now, dur);
-  d.el.play();
+  requestPlay(d.el);
   setTimeout(() => { if (old !== decks[act]) old.el.pause(); }, dur * 1000 + 150);
 }
 
@@ -156,11 +164,11 @@ function schedule() {
   if (fx.tr === 'off' || !nx || !isFinite(rem)) return;
   if (rem < 15 && (!nxt || nxt.t !== nx)) {
     const d = decks[1 - act];
-    d.el.src = nx.url; d.el.load(); d.g.gain.value = 0;
+    d.el.src = trackPlaybackUrl(nx); d.el.load(); d.g.gain.value = 0;
     nxt = { t: nx, d };
   }
   const X = trX();
-  if (nxt && nxt.t === nx && !swapTimer && !audio.paused && rem < X + 1.5) {
+  if (nxt && nxt.t === nx && nxt.d.el.readyState >= 3 && !swapTimer && !audio.paused && rem < X + 1.5) {
     swapTimer = setTimeout(advance, Math.max(0, (rem - X - (X > 0 ? 0 : 0.04)) * 1000));
   }
 }
@@ -308,8 +316,8 @@ function go(t, d, X) {
     nxt = null;
     decks.forEach((k, i) => { k.g.gain.cancelScheduledValues(ctx.currentTime); k.g.gain.value = i === act ? 1 : 0; if (i !== act) k.el.pause(); });
     ctx.resume();
-    audio.src = t.url;
-    audio.play();
+    audio.src = trackPlaybackUrl(t);
+    requestPlay(audio);
   }
   $('#title').textContent = t.title;
   $('#meta').textContent = [t.artist, t.album].filter(Boolean).join(' · ') || 'Artista desconhecido';
@@ -354,6 +362,11 @@ function skipFailedTrack() {
 function handlePlaybackError() {
   const failed = cur();
   if (!failed || failedTracks.has(failed)) return;
+  if (audio.src === failed.url && [3, 4].includes(audio.error?.code)) {
+    audio.src = failed.url + '?compat=1';
+    requestPlay(audio);
+    return;
+  }
   failedTracks.add(failed);
   clearTimeout(swapTimer); swapTimer = null; nxt = null;
   if (skipFailedTrack()) {
@@ -843,7 +856,7 @@ async function aboutDlg() {
       `<p class="about-name"><b>Cobre</b><span>Versão ${VERSION}</span></p>` +
       '<p class="hl">Criado por <b>Bruno C S Moraes</b>, com contribuições de <b>@dilucas00</b> e apoio do Claude (Anthropic).</p>' +
       '<p class="hl">© 2026 Bruno C S Moraes. Todos os direitos reservados.</p>' +
-      '<p class="mu">Componentes de terceiros: Electron (licença MIT), Chromium (BSD-3-Clause e outras), Node.js (MIT) e music-metadata (MIT). Os textos completos do Electron e do Chromium estão nos arquivos LICENSE e LICENSES.chromium.html, na pasta do programa.</p>' +
+      '<p class="mu">Componentes de terceiros: FFmpeg (LGPL 2.1 ou posterior), Electron (licença MIT), Chromium (BSD-3-Clause e outras), Node.js (MIT) e music-metadata (MIT). Os textos completos do Electron e do Chromium estão nos arquivos LICENSE e LICENSES.chromium.html, na pasta do programa.</p>' +
       '<p class="mu">Dados e imagens vêm de MusicBrainz e Cover Art Archive (capas), LRCLIB (letras) e Deezer (fotos de artistas e capas), cada um sob os seus próprios termos.</p>',
     buttons: [{ label: 'Fechar', v: true }]
   });

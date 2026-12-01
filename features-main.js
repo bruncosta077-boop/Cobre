@@ -247,7 +247,7 @@ module.exports = function (X) {
   ipcMain.on('miniShow', () => { const w = getWin(); closeMini(); if (w) { w.show(); w.focus(); } });
 
   // ---------- acesso remoto (celular e TV pelo navegador)
-  const MIME = { '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.opus': 'audio/ogg' };
+  const MIME = Object.fromEntries(Object.entries(require('cobre-audio').formats).map(([ext, type]) => ['.' + ext, type]));
   let srv = null, rt = { m: 0, v: [] }, np = {};
   let bonjour = null, discoveryService = null, discoveryRetryTimer = null;
   function stopDiscovery() {

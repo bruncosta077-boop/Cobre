@@ -69,6 +69,7 @@ try {
     $runtimePackage = [ordered]@{ name=$package.name; version=$version; private=$true; dependencies=$package.dependencies }
     $runtimePackage | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $runtime 'package.json') -Encoding UTF8
     Copy-Item -LiteralPath (Join-Path $repo 'package-lock.json') -Destination (Join-Path $runtime 'package-lock.json') -Force
+    Copy-Item -LiteralPath (Join-Path $repo 'vendor') -Destination $runtime -Recurse
     & npm ci --prefix $runtime --omit=dev --ignore-scripts --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { throw 'Não consegui preparar as dependências de produção do pacote.' }
     Move-Item -LiteralPath (Join-Path $runtime 'node_modules') -Destination (Join-Path $fullStage 'node_modules') -Force
