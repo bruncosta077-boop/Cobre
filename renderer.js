@@ -176,7 +176,7 @@ function schedule() {
 function fxHtml() {
   const o = (list, v) => list.map(([k, n]) => `<option value="${k}"${String(v) === String(k) ? ' selected' : ''}>${n}</option>`).join('');
   const bands = fx.bands.map((b, i) => `<div class="bd"><div class="bw"><input type="range" class="vs" data-b="${i}" min="-12" max="12" step="0.5" value="${b}" aria-label="${BL[i]} Hz"></div><span>${BL[i]}</span></div>`).join('');
-  return '<p class="ph">Áudio</p><p class="mu">Equalizador</p>' +
+  return '<p class="ph">Áudio</p><button class="it" data-exclusive-open>Modo de saída · WASAPI exclusivo…</button><p class="mu">Equalizador</p>' +
     `<select id="fpre">${o(PRESETS.map(([n]) => [n, n]), fx.preset)}</select><div class="eqb">${bands}</div>` +
     `<p class="mu">Temperatura, do frio ao quente: <span id="ftv">${fx.temp}</span> dB</p><input type="range" id="ftmp" min="-5" max="5" step="0.5" value="${fx.temp}">` +
     `<p class="mu">Transição entre faixas</p><select id="ftr">${o([['off', 'Normal'], ['gapless', 'Sem pausa (gapless)'], ['2', 'Crossfade 2 s'], ['4', 'Crossfade 4 s'], ['6', 'Crossfade 6 s'], ['8', 'Crossfade 8 s']], fx.tr)}</select>` +
@@ -433,8 +433,8 @@ async function devices() {
   const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput');
   $('#out').innerHTML = all.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Saída ' + (i + 1))}</option>`).join('');
   if (localStorage.dev && all.some((d) => d.deviceId === localStorage.dev)) $('#out').value = localStorage.dev;
-  try { await ctx.setSinkId($('#out').value); } catch {}
-  $('#outb').title = 'Saída: ' + ($('#out').selectedOptions[0]?.textContent || 'padrão');
+  if (!window.CobreExclusive?.active) { try { await ctx.setSinkId($('#out').value); } catch {} }
+  $('#outb').title = window.CobreExclusive?.active ? window.CobreExclusive.status : 'Saída: ' + ($('#out').selectedOptions[0]?.textContent || 'padrão');
 }
 
 audio.onplay = () => { applyCrackle(); $('#play').innerHTML = icon('pause'); $('#play').setAttribute('aria-label', 'Pausar'); };
@@ -466,7 +466,7 @@ $('#seek').oninput = () => { seeking = true; fill($('#seek')); };
 $('#seek').onchange = () => { const duration = playbackDuration(); if (duration) audio.currentTime = $('#seek').value / 1000 * duration; seeking = false; };
 $('#vol').oninput = (e) => { master.gain.value = e.target.value / 100; localStorage.vol = e.target.value; fill(e.target); };
 api.ipc.on('miniVolume', (value) => { $('#vol').value = value; master.gain.value = value / 100; localStorage.vol = value; fill($('#vol')); });
-$('#out').onchange = async (e) => { try { await ctx.setSinkId(e.target.value); localStorage.dev = e.target.value; } catch {} };
+$('#out').onchange = async (e) => { if (window.CobreExclusive?.active) await window.CobreExclusive.configure(false); try { await ctx.setSinkId(e.target.value); localStorage.dev = e.target.value; } catch {} };
 const pickFolder = async () => { const d = await api.pick(); if (d) load(d); };
 $('#pick').onclick = (e) => openPop(e.currentTarget, folderHtml());
 $('#q').oninput = render;
@@ -558,7 +558,7 @@ function folderHtml() {
 }
 function outHtml() {
   const o = [...$('#out').options];
-  return '<p class="ph">Saída de áudio</p>' + (o.map((x) => `<button class="it${x.selected ? ' on' : ''}" data-dev="${esc(x.value)}">${esc(x.textContent)}</button>`).join('') || '<p class="mu">Nenhuma saída encontrada.</p>');
+  return '<p class="ph">Saída de áudio</p>' + (window.CobreExclusive?.html() || '') + (o.map((x) => `<button class="it${x.selected ? ' on' : ''}" data-dev="${esc(x.value)}">${esc(x.textContent)}</button>`).join('') || '<p class="mu">Nenhuma saída encontrada.</p>');
 }
 let dyn = false;
 const ACC = [['Cobre', '#c9773f|#e6a06a'], ['Branco e rosa', '#f2f2f2|#f08cb5'], ['Preto e dourado', '#b8892b|#f4d479'], ['Azul e ciano', '#4a8de0|#5fd6e0'], ['Pôr do sol', '#e8604c|#f6b45c'], ['Roxo e rosa', '#8a63d2|#e07ab8'], ['Verde e limão', '#3fa66b|#c4e05c'], ['Dinâmica (cor da capa)', 'dyn']];
@@ -1006,7 +1006,7 @@ async function healthDlg() {
     html: row(true, `Cobre ${VERSION}`) +
       row(!st.old, st.lat ? `Electron ${esc(h.electron)} (o mais recente é a série ${st.lat})${st.old ? '. Esta versão já saiu do período de suporte de segurança. Vale atualizar o pacote base.' : ''}` : `Electron ${esc(h.electron)} (não consegui consultar a versão mais recente)`) +
       row(true, `Chromium ${esc(h.chrome)} · Node ${esc(h.node)}`) +
-      row(ctx.state !== 'closed', `Motor de áudio: ${ctx.state}, ${ctx.sampleRate} Hz, latência ${Math.round((ctx.baseLatency || 0) * 1000)} ms`) +
+      row(ctx.state !== 'closed', `Motor de áudio: ${ctx.state}, ${ctx.sampleRate} Hz · ${window.CobreExclusive?.status || "Saída compartilhada"}`) +
       row(lib.length > 0, `Biblioteca: ${lib.length} faixas em ${albums().length} álbuns`) +
       row(true, 'Proteção do navegador ativa; páginas locais usam protocolo seguro do Cobre, com navegação externa bloqueada e arquivos locais liberados por identificador temporário.'),
     buttons: [{ label: 'Fechar', v: true }]

@@ -1,5 +1,15 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.21.0 — saída WASAPI exclusiva no Windows
+
+- Saída de áudio oferece WASAPI exclusivo com seleção do dispositivo. O estado mostra taxa, bits e formato aceitos pelo driver.
+- Enquanto ligado, o Cobre reserva a saída escolhida e envia o áudio por um processo nativo do Windows. O navegador usa destino silencioso durante esse percurso.
+- O processamento mantém volume, equalizador, crossfeed e demais efeitos do Cobre. A taxa é a configurada no motor de áudio.
+- Ao desativar, fechar o app ou recarregar a janela, o dispositivo é liberado. Recusa do driver e falha de processamento recuperam a saída compartilhada com aviso.
+- Preferência e dispositivo ficam salvos e acompanham o backup. O modo salvo é ativado ao iniciar a reprodução.
+- Validado no Electron e numa saída virtual do Windows a 44,1 kHz / PCM 24 bits, incluindo bloqueio de segunda abertura, avanço em ALAC e liberação da saída. Outros dispositivos dependem dos formatos e permissões do driver.
+- Fontes do helper e instruções de compilação em native-src. Avisos de runtime distribuídos com o app.
+
 ## 3.20.3 — formatos para celular e TV
 
 - Os clientes Android podem pedir áudio compatível. O Desktop prepara ALAC e formatos menos comuns em FLAC local, reaproveita a cópia e aceita avanço por posição. O arquivo original é preservado.

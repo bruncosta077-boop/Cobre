@@ -60,3 +60,15 @@
 - A build inicialmente falhou no GitHub porque o electron-builder inferiu publicação implícita em CI e não havia `GH_TOKEN`. `package.json` agora usa `--publish never`; a etapa explícita `softprops/action-gh-release` publica os artefatos. O build e o job de publicação passaram no workflow de tag.
 - Release pública: https://github.com/bruncosta077-boop/Cobre/releases/tag/cobre-desktop-v3.6.0. Instalador e ZIP retornam HTTP 200; o ZIP de atualização foi baixado e seu SHA-256 conferido com `checksums-sha256.txt`.
 - Checksums oficiais da release: EXE `eb560db2f3622002efca60b31511b7b68aa99476c14d5938d65fbe39c312c4c7`; ZIP portátil `cdcd6b80c4c643370837d2f67ffe0e6de26ec648fd1916d930de60949cf9cae3`; atualização interna `31b59cf552e03f87ee30b22f7bad03f10973e446103ebc64cda04b66f9068c75`.
+
+## 3.21.0 — saída WASAPI exclusiva no Windows
+
+- Saída de áudio oferece WASAPI exclusivo com seleção do dispositivo. O estado mostra taxa, bits e formato aceitos pelo driver.
+- Enquanto ligado, o Cobre reserva a saída escolhida e envia o áudio por um processo nativo do Windows. O navegador usa destino silencioso durante esse percurso.
+- O processamento mantém volume, equalizador, crossfeed e demais efeitos do Cobre. A taxa é a configurada no motor de áudio.
+- Ao desativar, fechar o app ou recarregar a janela, o dispositivo é liberado. Recusa do driver e falha de processamento recuperam a saída compartilhada com aviso.
+- Preferência e dispositivo ficam salvos e acompanham o backup. O modo salvo é ativado ao iniciar a reprodução.
+- Validado no Electron e numa saída virtual do Windows a 44,1 kHz / PCM 24 bits, incluindo bloqueio de segunda abertura, avanço em ALAC e liberação da saída. Outros dispositivos dependem dos formatos e permissões do driver.
+- Fontes do helper e instruções de compilação em native-src. Avisos de runtime distribuídos com o app.
+
+Validação final da 3.21.0 — 33 testes passaram, incluindo os pacotes de atualização. Teste com o app.asar montado confirmou exclusividade, reprodução ALAC, avanço e liberação em saída virtual do Windows. A dependência tar do empacotador foi atualizada para 8.0.5 após auditoria.
