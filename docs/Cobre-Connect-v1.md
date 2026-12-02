@@ -120,3 +120,9 @@ Para continuar reproduzindo ao sair da tela, a implementação Android deve mant
 ## Dependência para a próxima etapa
 
 O fluxo inicial de autorização está implementado, mas falta construir a solicitação/polling na TV e aprovação no Mobile. A próxima dependência arquitetural é conceder ao aparelho autenticado acesso **a um Desktop específico**. Como o backend usa JWT HS256 com segredo privado do servidor, os clientes locais não devem tentar validar nem compartilhar esse segredo. Antes do stream protegido, definir um mecanismo de concessão curta por host (por exemplo, introspecção central com cache curto, ou um token assimétrico específico para conexão) e chaves por aparelho. Até essa etapa, o servidor local do Desktop permanece independente do Cobre ID, com sua chave compartilhada atual.
+
+## Controle de Mobile e TV pelo Desktop
+
+- O serviço de reprodução do Mobile ou da TV envia estado e capacidades em `POST /v1/connect/receiver`, com o token da própria sessão Cobre ID no cabeçalho.
+- O Desktop consulta `GET /v1/devices` e envia `POST /v1/connect/command` com o ID do aparelho da mesma conta. O Server aceita somente `play`, `pause`, `previous` e `next`.
+- O comando expira em seis segundos, é entregue uma vez e só aparece como aplicado quando o aparelho confirma. Se o aparelho parar de consultar o Server, os controles ficam indisponíveis. O Server não transmite áudio nessa operação.

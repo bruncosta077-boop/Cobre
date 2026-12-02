@@ -49,6 +49,12 @@ function init(c) {
   ipcMain.handle('cid:login', wrap(async (d) => { const i = await make().signIn(d); startBeat(); return i; }));
   ipcMain.handle('cid:logout', wrap(async () => { stopBeat(); await make().signOut(); c.remoteIdentityChanged?.(); link = { ok: false, text: 'Sem conta conectada' }; }));
   ipcMain.handle('cid:devices', wrap(() => make().devices()));
+  ipcMain.handle('cid:connectCommand', async (event, id, action) => {
+    if (!c.fromPlayer?.(event)) {
+      return { ok: false, error: 'Abra Conexões no Cobre Desktop.' };
+    }
+    return wrap(() => make().connectCommand(id, action))(event);
+  });
   ipcMain.handle('cid:hostRequests', wrap(() => make().hostAccessRequests()));
   ipcMain.handle('cid:hostApprove', wrap((requestId) => make().approveHostAccess(requestId)));
   ipcMain.handle('cid:hostDeny', wrap((requestId) => make().denyHostAccess(requestId)));

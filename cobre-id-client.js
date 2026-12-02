@@ -86,6 +86,13 @@ class CobreIdClient {
   }
 
   devices() { return this._auth('GET', '/v1/devices').then((j) => j.devices); }
+  connectCommand(deviceId, action) {
+    if (typeof deviceId !== 'string' || !/^[a-f0-9-]{36}$/.test(deviceId) ||
+        !['play', 'pause', 'previous', 'next'].includes(action)) {
+      throw new CobreIdError(400, 'bad_command', 'Comando ou aparelho inválido.');
+    }
+    return this._auth('POST', '/v1/connect/command', { deviceId, action });
+  }
   removeDevice(id) { return this._auth('DELETE', '/v1/devices/' + id); }
   authorizeDevice(userCode) { return this._auth('POST', '/v1/device/authorize', { userCode, approve: true }); }
   presence(meta = {}) { return this._auth('POST', '/v1/presence', { meta }); }

@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.24.0 — Cobre Connect no Desktop
+
+- **Conexões** reúne celular e TV da mesma Conta Cobre e mostra o que está tocando em cada aparelho.
+- Pause, retome e pule faixas na fila de cada aparelho. O painel aguarda a confirmação do aparelho antes de liberar o próximo comando.
+- Requer o Server 1.7.0, o Mobile 0.51.0 ou a TV 0.23.0-rc.1 para receber comandos.
+
 ## 3.23.0 — taxa automática no DAC e aviso de atualização
 
 - O WASAPI exclusivo acompanha a taxa da faixa quando a saída aceita. Em DSD, acompanha a taxa do PCM preparado pelo Cobre. O menu **Saída de áudio** também permite fixar a taxa do motor.

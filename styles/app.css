@@ -847,3 +847,17 @@ body.cin:not(.cly1):not(.cly2) #cw{width:min(100%,calc(100vh - 200px))}
   *,*::before,*::after{animation-duration:0s!important;animation-iteration-count:1!important;transition-duration:0s!important}
   .card:hover .cv{transform:none}
 }
+
+.connect-panel{margin:0 0 14px;padding:14px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel)}
+.connect-panel h4{font:700 14px var(--font-display);margin:0 0 8px;color:var(--text)}
+.connect-panel .connect-message{font-size:12px;margin:6px 0 0}
+.connect-message:empty{display:none}
+.connect-device{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.connect-info{display:grid;gap:3px;flex:1;min-width:0}
+.connect-info strong,.connect-info span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.connect-info span{color:var(--muted);font-size:12px}
+.connect-device.playing .connect-info span{color:var(--accent-hi)}
+.connect-buttons{display:flex;align-items:center;gap:3px}
+#cbox .connect-buttons .ibtn{width:30px;height:30px;padding:5px;display:grid;place-items:center}
+#cbox .connect-buttons .ibtn svg{width:15px;height:15px;fill:currentColor}
+#cbox .connect-buttons .connect-play:not(:disabled){background:var(--cu);color:var(--on-accent)}

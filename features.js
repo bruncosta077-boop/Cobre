@@ -474,6 +474,119 @@ async function aiDlg() {
 }
 
 // ---------- acesso remoto
+function startConnectPanel(panel) {
+  if (!panel) return () => {};
+  const list = panel.querySelector('.connect-list');
+  const message = panel.querySelector('.connect-message');
+  const rows = new Map();
+  let stopped = false, timer = null;
+  const open = () => !stopped && panel.isConnected && !$('#cfm').hidden;
+  const setMessage = (text) => { if (message.textContent !== text) message.textContent = text; };
+  const actions = [['previous', 'Anterior', 'prev'], ['play', 'Reproduzir', 'play'], ['next', 'Próxima', 'next']];
+
+  function addDevice(id) {
+    const row = document.createElement('div');
+    row.className = 'connect-device';
+    row.innerHTML = '<div class="connect-info"><strong></strong><span></span></div><div class="connect-buttons"></div>';
+    const buttons = actions.map(([action, label, icon]) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ibtn' + (action === 'play' ? ' connect-play' : '');
+      button.title = label;
+      button.setAttribute('aria-label', label);
+      button.innerHTML = '<svg aria-hidden="true"><use href="#i-' + icon + '"/></svg>';
+      row.querySelector('.connect-buttons').append(button);
+      return button;
+    });
+    const item = { row, buttons, sending: false, pending: null };
+    for (const [index, button] of buttons.entries()) button.onclick = async () => {
+      if (!open() || item.sending || item.pending) return;
+      item.sending = true;
+      for (const control of buttons) control.disabled = true;
+      setMessage('Enviando comando…');
+      const action = index === 1 && item.playRequested ? 'pause' : actions[index][0];
+      try {
+        const result = await api.ipc.invoke('cid:connectCommand', id, action);
+        if (!open()) return;
+        if (!result.ok) setMessage(result.error || 'Não foi possível enviar o comando.');
+        else if (result.data?.id) {
+          item.pending = { id: result.data.id, until: Date.now() + 7_000 };
+          setMessage('Aguardando resposta do aparelho…');
+        }
+      } catch {
+        if (open()) setMessage('Não foi possível enviar o comando.');
+      } finally {
+        item.sending = false;
+      }
+    };
+    rows.set(id, item);
+    list.append(row);
+    return item;
+  }
+
+  async function refresh() {
+    if (!open()) return;
+    try {
+      const result = await api.ipc.invoke('cid:devices');
+      if (!open()) return;
+      if (!result.ok || !Array.isArray(result.data)) {
+        for (const item of rows.values()) for (const button of item.buttons) button.disabled = true;
+        setMessage(result.code === 'signed_out' ? 'Entre em Conta Cobre para ver seus aparelhos.' :
+          result.error || 'O Cobre Server está indisponível.');
+        return;
+      }
+      const devices = result.data.filter((d) => d.type === 'mobile' || d.type === 'tv');
+      for (const [id, item] of rows) {
+        if (devices.some((d) => d.id === id)) continue;
+        item.row.remove();
+        rows.delete(id);
+      }
+      if (!devices.length) setMessage('Entre na mesma Conta Cobre no celular ou na TV.');
+      else if (message.textContent === 'Consultando aparelhos…' ||
+          message.textContent === 'Entre em Conta Cobre para ver seus aparelhos.' ||
+          message.textContent === 'O Cobre Server está indisponível.') setMessage('');
+      for (const d of devices) {
+        const item = rows.get(d.id) || addDevice(d.id);
+        const track = d.online && d.meta?.nowPlaying;
+        const state = d.connect;
+        const name = d.name || (d.type === 'tv' ? 'TV' : 'Celular');
+        item.row.querySelector('strong').textContent = name + ' · ' + (d.type === 'tv' ? 'TV' : 'Celular');
+        const subtitle = track?.title
+          ? [!state ? 'Última faixa' : track.playing ? 'Tocando' : state.playRequested ? 'Carregando' : 'Pausado', track.title, track.artist].filter(Boolean).join(' · ')
+          : d.online ? 'Nenhuma faixa informada' : 'Offline';
+        item.row.querySelector('span').textContent = subtitle;
+        item.row.classList.toggle('playing', !!track?.playing);
+        if (item.pending) {
+          const ack = state?.command;
+          if (ack?.id === item.pending.id && ack.status !== 'pending') {
+            item.pending = null;
+            setMessage(ack.status === 'applied' ? '' : 'O aparelho não confirmou o comando.');
+          } else if (Date.now() >= item.pending.until) {
+            item.pending = null;
+            setMessage('O aparelho não confirmou o comando.');
+          }
+        }
+        item.playRequested = !!state?.playRequested;
+        const label = item.playRequested ? 'Pausar' : 'Reproduzir';
+        item.buttons[1].title = label;
+        item.buttons[1].setAttribute('aria-label', label + ' em ' + name);
+        item.buttons[1].querySelector('use').setAttribute('href', item.playRequested ? '#i-pause' : '#i-play');
+        const available = [state?.canPrevious, state?.canPlay, state?.canNext];
+        item.buttons.forEach((button, index) => { button.disabled = item.sending || !!item.pending || !available[index]; });
+      }
+    } catch {
+      if (open()) {
+        for (const item of rows.values()) for (const button of item.buttons) button.disabled = true;
+        setMessage('O Cobre Server está indisponível.');
+      }
+    } finally {
+      if (open()) timer = setTimeout(refresh, 1_300);
+    }
+  }
+  refresh();
+  return () => { stopped = true; clearTimeout(timer); };
+}
+
 async function remoteDlg() {
   const s = await api.ipc.invoke('remoteStatus');
   let pairing = null, pairingError = '';
@@ -484,9 +597,12 @@ async function remoteDlg() {
   }
   const html = s.on
     ? `<p class="hl">Central de conexão do Cobre. Na mesma rede, leia o QR no Mobile. Fora de casa, entre no mesmo tailnet no PC e no celular e informe o endereço VPN abaixo em Mobile → Conexões.</p>${pendingRequests.length ? `<p class="hl">${pendingRequests.length} pedido(s) de acesso aguardando aprovação.</p>` : ''}${pairing ? `<div class="qr-box"><img alt="QR de pareamento Cobre" src="${pairing.dataUrl}"><div class="mu">QR da rede local · válido por 5 minutos · sem senha ou token</div></div>` : `<p class="mu">${esc(pairingError)}</p>`}<label class="mu">Endereço local</label><input id="rurl" readonly value="${esc(s.url)}">${s.tailscaleUrl ? `<label class="mu">Endereço pela VPN Tailscale · Mobile</label><input id="rtail" readonly value="${esc(s.tailscaleUrl)}">` : '<p class="mu">Tailscale não detectado. Abra o Tailscale neste PC e reabra Conexões para exibir o endereço 100.x.</p>'}<p class="mu">No Mobile, use também o endereço 100.x do Cobre Server, com a porta 8080. Para aprovar um pedido, abra a Conta Cobre no Desktop. O áudio vai direto deste Desktop ao celular; não abra portas no roteador.</p>`
-    : '<p class="hl">Liga um servidor no seu PC para você ouvir a biblioteca no celular ou na TV, pelo navegador, sem baixar as músicas.</p><p class="mu">Funciona em redes privadas. Arquivos ALAC (.m4a sem perdas) podem não tocar em alguns aparelhos.</p>';
+    : '<p class="hl">Ative o compartilhamento para ouvir a biblioteca deste PC no celular ou na TV.</p><p class="mu">Funciona em redes privadas. Arquivos ALAC (.m4a sem perdas) podem não tocar em alguns aparelhos.</p>';
   setTimeout(() => { if ($('#rurl')) $('#rurl').select(); }, 60);
-  const r = await dlg({ title: 'Conexões', html, buttons: s.on ? [{ label: 'Fechar', v: false }, ...(pendingRequests.length ? [{ label: `Aprovar pedidos (${pendingRequests.length})`, v: 'requests' }] : []), ...(pairing ? [{ label: 'Novo QR', v: 'qr' }] : []), { label: 'Desligar', v: 'off', danger: true }] : [{ label: 'Agora não', v: false }, { label: 'Ligar', v: 'on' }] });
+  const connect = '<section class="connect-panel" aria-label="Cobre Connect"><h4>Cobre Connect</h4><div class="connect-list"></div><p class="mu connect-message" role="status">Consultando aparelhos…</p></section>';
+  const result = dlg({ title: 'Conexões', html: connect + html, buttons: s.on ? [{ label: 'Fechar', v: false }, ...(pendingRequests.length ? [{ label: `Aprovar pedidos (${pendingRequests.length})`, v: 'requests' }] : []), ...(pairing ? [{ label: 'Novo QR', v: 'qr' }] : []), { label: 'Desligar', v: 'off', danger: true }] : [{ label: 'Agora não', v: false }, { label: 'Ligar', v: 'on' }] });
+  const stopConnect = startConnectPanel($('.connect-panel'));
+  const r = await result.finally(stopConnect);
   if (r.v === 'on' || r.v === 'off') { await api.ipc.invoke('remoteSet', r.v === 'on'); if (r.v === 'on') remoteDlg(); else toast('Acesso remoto desligado'); }
   else if (r.v === 'qr') remoteDlg();
   else if (r.v === 'requests') api.ipc.send('cid:open');
