@@ -311,6 +311,7 @@ function mark() {
 
 function go(t, d, X) {
   clearTimeout(swapTimer); swapTimer = null; counted = false;
+  seeking = false;
   if (d) swap(d, X);
   else {
     nxt = null;
@@ -456,6 +457,11 @@ audio.ontimeupdate = () => {
   const f = audio[k];
   decks.forEach((d) => { d.el[k] = () => { if (d.el === audio) f(); }; });
 });
+decks.forEach(({ el }) => el.addEventListener('seeking', () => {
+  if (el === audio) { clearTimeout(swapTimer); swapTimer = null; }
+}));
+$('#seek').onpointercancel = () => { seeking = false; };
+$('#seek').onblur = () => { seeking = false; };
 $('#seek').oninput = () => { seeking = true; fill($('#seek')); };
 $('#seek').onchange = () => { const duration = playbackDuration(); if (duration) audio.currentTime = $('#seek').value / 1000 * duration; seeking = false; };
 $('#vol').oninput = (e) => { master.gain.value = e.target.value / 100; localStorage.vol = e.target.value; fill(e.target); };

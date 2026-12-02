@@ -5,6 +5,8 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 const mm = require('music-metadata');
 
+const { Readable } = require('node:stream');
+const parseByteRange = require('./byte-range');
 const audioEngine = require('cobre-audio');
 const EXT = new Set(Object.keys(audioEngine.formats).map(ext => '.' + ext));
 protocol.registerSchemesAsPrivileged([{ scheme: 'cobre', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
@@ -128,6 +130,18 @@ function installAppProtocol() {
         if (url.searchParams.get('compat') === '1') {
           if (!EXT.has(path.extname(file).toLowerCase())) return new Response('Unsupported audio', { status: 415 });
           file = await audioEngine.compatibleFile(file, path.join(app.getPath('userData'), 'decoded-audio'), request.signal);
+        }
+        const mime = audioEngine.formats[path.extname(file).slice(1).toLowerCase()];
+        if (mime) {
+          const { size } = await fs.promises.stat(file);
+          const range = parseByteRange(request.headers.get('range'), size);
+          if (!range) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+          const headers = { 'Content-Type': mime, 'Content-Length': String(range.length), 'Accept-Ranges': 'bytes' };
+          if (range.partial) headers['Content-Range'] = `bytes ${range.start}-${range.end}/${size}`;
+          const body = request.method === 'HEAD' || !range.length ? null : Readable.toWeb(
+            fs.createReadStream(file, { start: range.start, end: range.end, signal: request.signal })
+          );
+          return new Response(body, { status: range.partial ? 206 : 200, headers });
         }
         return net.fetch(pathToFileURL(file).href, { headers: request.headers, signal: request.signal });
       }

@@ -1,5 +1,9 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.20.1 — posição de reprodução
+
+- A barra permite avançar e voltar nas faixas locais, inclusive ALAC preparado pelo player. Uma mudança de posição também cancela a transição agendada para o fim da faixa.
+
 ## 3.20.0 — reprodução de formatos de áudio
 
 - M4A com ALAC tem uma rota de reprodução por FLAC local. AAC usa a saída habitual, com uma segunda tentativa se o player recusar o arquivo.
