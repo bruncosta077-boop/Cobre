@@ -1,5 +1,9 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.20.2 — posição de reprodução
+
+- Inclui a correção da barra para MP3, ALAC e outros arquivos locais, além da atualização de segurança da dependência de empacotamento.
+
 ## 3.20.1 — posição de reprodução
 
 - A barra permite avançar e voltar nas faixas locais, inclusive ALAC preparado pelo player. Uma mudança de posição também cancela a transição agendada para o fim da faixa.
