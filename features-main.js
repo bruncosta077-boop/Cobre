@@ -345,16 +345,28 @@ module.exports = function (X) {
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': v1 ? 'private, max-age=86400' : 'max-age=86400' }); return res.end(b);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); return res.end(); }
+    let file = t.path;
+    if (req.headers['x-cobre-audio'] === 'android' && kind === 'stream') {
+      const ext = path.extname(file).slice(1).toLowerCase();
+      const native = ['mp3','flac','wav','ogg','oga','opus','aac','m4a','m4b'].includes(ext);
+      const uncommonMp4 = ['m4a','m4b'].includes(ext) && !/aac/i.test(t.codec || '');
+      if (!native || uncommonMp4) {
+        const abort = new AbortController();
+        res.once('close', () => abort.abort());
+        try { file = await require('cobre-audio').compatibleFile(file, ud('decoded-audio'), abort.signal); }
+        catch { if (!res.destroyed) { res.writeHead(415); res.end(); } return; }
+      }
+    }
     let size;
-    try { size = fs.statSync(t.path).size; } catch { res.writeHead(404); return res.end(); }
+    try { size = fs.statSync(file).size; } catch { res.writeHead(404); return res.end(); }
     const range = parseByteRange(req.headers.range, size);
     if (!range) { res.writeHead(416, { 'Content-Range': `bytes */${size}`, 'Accept-Ranges': 'bytes' }); return res.end(); }
-    const type = MIME[path.extname(t.path).toLowerCase()] || 'application/octet-stream';
+    const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
     const headers = { 'Accept-Ranges': 'bytes', 'Content-Length': range.length, 'Content-Type': type, 'Cache-Control': 'no-store' };
     if (range.partial) headers['Content-Range'] = `bytes ${range.start}-${range.end}/${size}`;
     res.writeHead(range.partial ? 206 : 200, headers);
     if (req.method === 'HEAD' || range.length === 0) return res.end();
-    pipeline(fs.createReadStream(t.path, { start: range.start, end: range.end }), res, (error) => {
+    pipeline(fs.createReadStream(file, { start: range.start, end: range.end }), res, (error) => {
       if (error && !res.destroyed) {
         if (res.headersSent) res.destroy(error);
         else { res.writeHead(500); res.end(); }

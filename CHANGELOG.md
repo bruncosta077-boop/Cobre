@@ -1,5 +1,9 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.20.3 — formatos para celular e TV
+
+- Os clientes Android podem pedir áudio compatível. O Desktop prepara ALAC e formatos menos comuns em FLAC local, reaproveita a cópia e aceita avanço por posição. O arquivo original é preservado.
+
 ## 3.20.2 — posição de reprodução
 
 - Inclui a correção da barra para MP3, ALAC e outros arquivos locais, além da atualização de segurança da dependência de empacotamento.
