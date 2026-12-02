@@ -10,7 +10,7 @@ const { createHostGrantAuthorizer } = require('./host-grant-access');
 const { publicLibraryTrack } = require('./desktop-library-api');
 module.exports = function (X) {
   const { app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin, H } = X;
-  const { curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB } = H;
+  const { fetchOnline, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB } = H;
   const ud = (f) => path.join(app.getPath('userData'), f);
   const readJ = (f, d) => { try { return JSON.parse(fs.readFileSync(ud(f), 'utf8')); } catch { return d; } };
   const writeJ = (f, v) => { try { fs.writeFileSync(ud(f), JSON.stringify(v, null, 2)); } catch {} };
@@ -40,7 +40,7 @@ module.exports = function (X) {
     const out = [], na = norm2(album), nr = norm2(artist);
     const grab = async (url, src) => {
       try {
-        const r = await fetch(url, { headers: UA });
+        const r = await fetchOnline(url, { headers: UA });
         if (!r.ok) return;
         const b = Buffer.from(await r.arrayBuffer()), img = nativeImage.createFromBuffer(b), s = img.getSize();
         if (s.width && Math.abs(s.width - s.height) / Math.max(s.width, s.height) < 0.03) {
@@ -51,7 +51,7 @@ module.exports = function (X) {
     };
     try {
       const qs = encodeURIComponent(`release:"${cl(album)}" AND artist:"${cl(artist)}"`);
-      const res = await queued(() => fetch(`https://musicbrainz.org/ws/2/release/?query=${qs}&limit=8&fmt=json`, { headers: UA }));
+      const res = await queued(() => fetchOnline(`https://musicbrainz.org/ws/2/release/?query=${qs}&limit=8&fmt=json`, { headers: UA }));
       if (res.ok) {
         const rels = ((await res.json()).releases || []).filter((r) => norm2(r.title) === na && (r['artist-credit'] || []).some((a) => norm2(a.name || (a.artist && a.artist.name)) === nr)).slice(0, full ? 4 : 2);
         for (const rel of rels) await grab(`https://coverartarchive.org/release/${rel.id}/front`, 'Cover Art Archive');
@@ -59,7 +59,7 @@ module.exports = function (X) {
     } catch {}
     for (const cc of full ? ['us', 'br'] : ['us']) {
       try {
-        const r = await iq(() => fetch(`https://itunes.apple.com/search?entity=album&limit=10&country=${cc}&term=` + encodeURIComponent(`${artist} ${album}`), { headers: UA }));
+        const r = await iq(() => fetchOnline(`https://itunes.apple.com/search?entity=album&limit=10&country=${cc}&term=` + encodeURIComponent(`${artist} ${album}`), { headers: UA }));
         if (!r.ok) continue;
         const a = ((await r.json()).results || []).find((x) => norm2(x.collectionName) === na && norm2(x.artistName) === nr);
         if (a && a.artworkUrl100) await grab(a.artworkUrl100.replace(/\/\d+x\d+bb\./, '/1400x1400bb.'), 'Apple Music (' + cc.toUpperCase() + ')');
@@ -115,7 +115,7 @@ module.exports = function (X) {
 
   // ---------- descobrir (fora da biblioteca) e discografia
   const dzq = mkq(350);
-  const dz = async (url) => { const r = await dzq(() => fetch(url, { headers: UA })); return r.ok ? r.json() : null; };
+  const dz = async (url) => { const r = await dzq(() => fetchOnline(url, { headers: UA })); return r.ok ? r.json() : null; };
   ipcMain.handle('discoverBlock', (_e, artist) => { const l = readJ('dislikes.json', []); if (!l.includes(artist)) l.push(artist); writeJ('dislikes.json', l); return true; });
   const fam = (s) => { const n = norm2(s); return /metal/.test(n) ? 'metal' : /rock|punk|grunge|altern|indie|hardcore/.test(n) ? 'rock' : /jazz|blues|soul|funk|rnb/.test(n) ? 'jazz' : /electr|dance|techno|house|edm|trance/.test(n) ? 'electro' : /hiphop|rap|trap/.test(n) ? 'hiphop' : /class|opera|orquest/.test(n) ? 'classica' : /folk|country|acoust|singer|songwriter/.test(n) ? 'folk' : /reggae|ska|dub/.test(n) ? 'reggae' : /mpb|samba|bossa|brasil|sertan|pagode|forro/.test(n) ? 'brasil' : /pop/.test(n) ? 'pop' : n; };
   const BADG = /kids|infantil|crianc|children|soundtrack|trilha|film|cinema|game|musical|christmas|natal|karaoke|meditation|relax|sleep/;
@@ -129,7 +129,7 @@ module.exports = function (X) {
       try {
         let rel = [];
         if (lf.key) {
-          const r = await dzq(() => fetch(`https://ws.audioscrobbler.com/2.0/?method=artist.getsimilar&limit=8&format=json&api_key=${lf.key}&artist=${encodeURIComponent(s)}`, { headers: UA }));
+          const r = await dzq(() => fetchOnline(`https://ws.audioscrobbler.com/2.0/?method=artist.getsimilar&limit=8&format=json&api_key=${lf.key}&artist=${encodeURIComponent(s)}`, { headers: UA }));
           const j = r.ok ? await r.json() : null;
           rel = ((j && j.similarartists && j.similarartists.artist) || []).filter((a) => +a.match >= 0.35).slice(0, 4).map((a) => ({ name: a.name }));
         }
@@ -167,10 +167,10 @@ module.exports = function (X) {
     const f = 'discog-' + crypto.createHash('md5').update(norm2(artist)).digest('hex') + '.json', c = readJ(f, null);
     if (c && Date.now() - c.t < 30 * 864e5) return c.items;
     try {
-      const r1 = await queued(() => fetch(`https://musicbrainz.org/ws/2/artist/?query=${encodeURIComponent('artist:"' + cl(artist) + '"')}&limit=5&fmt=json`, { headers: UA }));
+      const r1 = await queued(() => fetchOnline(`https://musicbrainz.org/ws/2/artist/?query=${encodeURIComponent('artist:"' + cl(artist) + '"')}&limit=5&fmt=json`, { headers: UA }));
       const a = ((await r1.json()).artists || []).find((x) => norm2(x.name) === norm2(artist));
       if (!a) return [];
-      const r2 = await queued(() => fetch(`https://musicbrainz.org/ws/2/release-group?artist=${a.id}&type=album&limit=100&fmt=json`, { headers: UA }));
+      const r2 = await queued(() => fetchOnline(`https://musicbrainz.org/ws/2/release-group?artist=${a.id}&type=album&limit=100&fmt=json`, { headers: UA }));
       const items = ((await r2.json())['release-groups'] || []).filter((g) => !(g['secondary-types'] || []).length)
         .map((g) => ({ title: g.title, year: +(g['first-release-date'] || '').slice(0, 4) || 0, cover: `https://coverartarchive.org/release-group/${g.id}/front-250` }));
       writeJ(f, { t: Date.now(), items });
@@ -181,7 +181,7 @@ module.exports = function (X) {
   // ---------- Last.fm (scrobbling)
   const lfCall = async (params, secret) => {
     const keys = Object.keys(params).sort(), sig = crypto.createHash('md5').update(keys.map((k) => k + params[k]).join('') + secret, 'utf8').digest('hex');
-    const r = await fetch('https://ws.audioscrobbler.com/2.0/', { method: 'POST', headers: { 'User-Agent': 'Cobre' }, body: new URLSearchParams({ ...params, api_sig: sig, format: 'json' }) });
+    const r = await fetchOnline('https://ws.audioscrobbler.com/2.0/', { method: 'POST', headers: { 'User-Agent': 'Cobre' }, body: new URLSearchParams({ ...params, api_sig: sig, format: 'json' }) });
     return r.json();
   };
   ipcMain.handle('lfStatus', () => { const s = readJ('lastfm.json', {}); return { connected: !!s.sk, user: s.user || '' }; });
@@ -202,7 +202,7 @@ module.exports = function (X) {
     const s = readJ('settings.json', {});
     if (!s.aiKey) return { error: 'Falta a chave de API.' };
     try {
-      const r = await fetch('https://api.anthropic.com/v1/messages', {
+      const r = await fetchOnline('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'x-api-key': s.aiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -353,7 +353,7 @@ module.exports = function (X) {
       if (!native || uncommonMp4) {
         const abort = new AbortController();
         res.once('close', () => abort.abort());
-        try { file = await require('cobre-audio').compatibleFile(file, ud('decoded-audio'), abort.signal); }
+        try { file = await require('cobre-audio').compatibleFile(file, ud('decoded-audio'), abort.signal, t.codec); }
         catch { if (!res.destroyed) { res.writeHead(415); res.end(); } return; }
       }
     }
@@ -411,10 +411,10 @@ module.exports = function (X) {
     if (c && Date.now() - c.t < 30 * 864e5) return c.d;
     try {
       const q = encodeURIComponent(`release:"${cl(album)}" AND artist:"${cl(artist)}"`);
-      const r = await queued(() => fetch(`https://musicbrainz.org/ws/2/release/?query=${q}&limit=5&fmt=json`, { headers: UA }));
+      const r = await queued(() => fetchOnline(`https://musicbrainz.org/ws/2/release/?query=${q}&limit=5&fmt=json`, { headers: UA }));
       const rels = ((await r.json()).releases || []).filter((x) => norm2(x.title) === norm2(album)), rel = rels.find((x) => x.status === 'Official') || rels[0];
       if (!rel) return null;
-      const r2 = await queued(() => fetch(`https://musicbrainz.org/ws/2/release/${rel.id}?inc=labels+artist-rels+recordings+recording-level-rels&fmt=json`, { headers: UA }));
+      const r2 = await queued(() => fetchOnline(`https://musicbrainz.org/ws/2/release/${rel.id}?inc=labels+artist-rels+recordings+recording-level-rels&fmt=json`, { headers: UA }));
       const j = await r2.json(), who = new Map(), prod = new Map();
       const add = (list, map) => (list || []).forEach((x) => { if (!x.artist) return; const role = [x.type, ...(x.attributes || [])].filter(Boolean).join(': '); map.set(x.artist.name, [...(map.get(x.artist.name) || []), role]); });
       add(j.relations, prod);
@@ -448,7 +448,7 @@ module.exports = function (X) {
     const f = 'credits-release-' + id + '.json', c = readJ(f, null);
     if (c && Date.now() - c.t < 30 * 864e5) return c.d;
     try {
-      const r = await queued(() => fetch('https://musicbrainz.org/ws/2/release/' + id + '?inc=labels+artist-rels+recordings+recording-level-rels+release-groups&fmt=json', { headers: UA }));
+      const r = await queued(() => fetchOnline('https://musicbrainz.org/ws/2/release/' + id + '?inc=labels+artist-rels+recordings+recording-level-rels+release-groups&fmt=json', { headers: UA }));
       if (!r.ok) return null;
       const d = creditDataForRelease(await r.json());
       writeJ(f, { t: Date.now(), d });
@@ -480,17 +480,17 @@ module.exports = function (X) {
     };
     try {
       const releaseQuery = encodeURIComponent('release:"' + safeTerm(album) + '" AND artist:"' + safeTerm(artist) + '"');
-      const rr = await queued(() => fetch('https://musicbrainz.org/ws/2/release/?query=' + releaseQuery + '&limit=25&fmt=json', { headers: UA }));
+      const rr = await queued(() => fetchOnline('https://musicbrainz.org/ws/2/release/?query=' + releaseQuery + '&limit=25&fmt=json', { headers: UA }));
       if (!rr.ok) return null;
       const direct = (await rr.json()).releases || [];
       const groupQuery = encodeURIComponent('releasegroup:"' + safeTerm(album) + '" AND artist:"' + safeTerm(artist) + '"');
-      const gr = await queued(() => fetch('https://musicbrainz.org/ws/2/release-group/?query=' + groupQuery + '&limit=5&fmt=json', { headers: UA }));
+      const gr = await queued(() => fetchOnline('https://musicbrainz.org/ws/2/release-group/?query=' + groupQuery + '&limit=5&fmt=json', { headers: UA }));
       if (!gr.ok) return null;
       const groupResults = (await gr.json())['release-groups'] || [];
       const bestGroup = groupResults.map((g) => ({ g, score: scoreItem(g, g) })).sort((a, b) => b.score - a.score)[0];
       let groupData = null, grouped = [];
       if (bestGroup && bestGroup.score >= 50 && bestGroup.g.id) {
-        const gd = await queued(() => fetch('https://musicbrainz.org/ws/2/release-group/' + bestGroup.g.id + '?inc=releases+genres&fmt=json', { headers: UA }));
+        const gd = await queued(() => fetchOnline('https://musicbrainz.org/ws/2/release-group/' + bestGroup.g.id + '?inc=releases+genres&fmt=json', { headers: UA }));
         if (gd.ok) {
           groupData = await gd.json();
           grouped = (groupData.releases || []).map((x) => ({ ...x, _group: groupData }));
@@ -530,11 +530,11 @@ module.exports = function (X) {
   ipcMain.handle('mbInfo', async (_e, artist, album) => {
     try {
       const q = encodeURIComponent(`releasegroup:"${cl(album)}" AND artist:"${cl(artist)}"`);
-      const r = await queued(() => fetch(`https://musicbrainz.org/ws/2/release-group/?query=${q}&limit=3&fmt=json`, { headers: UA }));
+      const r = await queued(() => fetchOnline(`https://musicbrainz.org/ws/2/release-group/?query=${q}&limit=3&fmt=json`, { headers: UA }));
       const g = ((await r.json())['release-groups'] || [])[0];
       if (!g) return null;
       let genre = '';
-      try { const r2 = await queued(() => fetch(`https://musicbrainz.org/ws/2/release-group/${g.id}?inc=genres+tags&fmt=json`, { headers: UA })); const j = await r2.json(); genre = ((j.genres || [])[0] || (j.tags || [])[0] || {}).name || ''; } catch {}
+      try { const r2 = await queued(() => fetchOnline(`https://musicbrainz.org/ws/2/release-group/${g.id}?inc=genres+tags&fmt=json`, { headers: UA })); const j = await r2.json(); genre = ((j.genres || [])[0] || (j.tags || [])[0] || {}).name || ''; } catch {}
       return { album: g.title, artist: ((g['artist-credit'] || [])[0] || {}).name || artist, year: +(g['first-release-date'] || '').slice(0, 4) || 0, genre: genre ? genre.replace(/\b\w/g, (c) => c.toUpperCase()) : '' };
     } catch { return null; }
   });

@@ -11,6 +11,7 @@ const audioEngine = require('cobre-audio');
 const EXT = new Set(Object.keys(audioEngine.formats).map(ext => '.' + ext));
 protocol.registerSchemesAsPrivileged([{ scheme: 'cobre', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
 let win;
+const sourceCodecs = new Map();
 require('./exclusive-main')({ app, ipcMain, getWin: () => win });
 let preferenceSnapshot = {};
 let preferenceSnapshotJson = '';
@@ -130,7 +131,7 @@ function installAppProtocol() {
         if (!file || !fs.existsSync(file)) return new Response('Not found', { status: 404 });
         if (url.searchParams.get('compat') === '1') {
           if (!EXT.has(path.extname(file).toLowerCase())) return new Response('Unsupported audio', { status: 415 });
-          file = await audioEngine.compatibleFile(file, path.join(app.getPath('userData'), 'decoded-audio'), request.signal);
+          file = await audioEngine.compatibleFile(file, path.join(app.getPath('userData'), 'decoded-audio'), request.signal, sourceCodecs.get(file));
         }
         const mime = audioEngine.formats[path.extname(file).slice(1).toLowerCase()];
         if (mime) {
@@ -174,15 +175,24 @@ function restrictWindowNavigation(window, page) {
   window.webContents.on('will-redirect', blockUnexpectedNavigation);
 }
 
-function walk(dir, out = []) {
-  let entries = [];
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
-  for (const e of entries) {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) walk(p, out);
-    else if (EXT.has(path.extname(e.name).toLowerCase())) out.push(p);
+async function walk(directory) {
+  const files = [];
+  const pending = [directory];
+  while (pending.length) {
+    const current = pending.pop();
+    let entries;
+    try { entries = await fs.promises.readdir(current, { withFileTypes: true }); }
+    catch (error) {
+      if (current === directory || error.code !== "ENOENT") throw error;
+      continue;
+    }
+    for (const entry of entries) {
+      const file = path.join(current, entry.name);
+      if (entry.isDirectory()) pending.push(file);
+      else if ((entry.isFile() || entry.isSymbolicLink()) && EXT.has(path.extname(entry.name).toLowerCase())) files.push(file);
+    }
   }
-  return out;
+  return files;
 }
 
 async function readTrack(p) {
@@ -199,10 +209,18 @@ async function readTrack(p) {
     t.genre = (m.common.genre || [])[0] || '';
     t.hi = !!m.format.lossless;
     const f = m.format;
-    t.codec = f.codec || t.fmt;
+    const dsd = f.container === 'DSF' || /^DSDIFF\//.test(f.container || '') || f.codec === 'DSD';
+    t.codec = dsd ? 'DSD' : f.codec || t.fmt;
+    const tags = Object.values(m.native || {}).flat();
+    t.mqa = /^(FLAC|PCM|ALAC)$/i.test(t.codec) && (
+      /\.mqa(?:\.flac)?$/i.test(p) || tags.some(({ id, value }) =>
+        /^MQAENCODER$/i.test(id) ? Boolean(String(value).trim()) : /(?:^|:)ENCODER$/i.test(id) && /\bMQAEncode/i.test(String(value)))
+    );
     t.sr = f.sampleRate || 0; t.bits = f.bitsPerSample || 0;
-    t.hr = !!f.lossless && ((f.bitsPerSample || 0) >= 24 || (f.sampleRate || 0) >= 88200);
-    t.spec = f.lossless
+    t.hr = dsd || (!!f.lossless && ((f.bitsPerSample || 0) >= 24 || (f.sampleRate || 0) >= 88200));
+    t.spec = dsd && t.sr
+      ? 'DSD' + Math.round(t.sr / 44100) + ' · PCM na saída'
+      : f.lossless
       ? [f.bitsPerSample && f.bitsPerSample + ' bit', f.sampleRate && (f.sampleRate / 1000) + ' kHz'].filter(Boolean).join(' · ')
       : (f.bitrate ? Math.round(f.bitrate / 1000) + ' kbps' : '');
   } catch {}
@@ -217,41 +235,66 @@ ipcMain.handle('pick', async () => {
 const LIB = () => path.join(app.getPath('userData'), 'library.json');
 const sortT = (a) => a.sort((x, y) => (x.artist + x.album).localeCompare(y.artist + y.album) || x.no - y.no || x.title.localeCompare(y.title));
 function readCache(dir) {
-  try { const c = JSON.parse(fs.readFileSync(LIB(), 'utf8')); return c.dir === dir ? c.tracks : []; } catch { return []; }
+  try { const c = JSON.parse(fs.readFileSync(LIB(), 'utf8')); return c?.dir === dir && Array.isArray(c.tracks) ? c.tracks : []; } catch { return []; }
 }
 
-ipcMain.handle('cached', (_e, dir) => sortT(readCache(dir)).map((track) => ({ ...track, url: mediaUrl(track.path) })));
+function rendererTrack(track) {
+  sourceCodecs.set(track.path, track.codec);
+  return { ...track, url: mediaUrl(track.path) };
+}
 
+ipcMain.handle('cached', (_e, dir) => sortT(readCache(dir)).map(rendererTrack));
+
+let activeLibraryScan = 0;
 ipcMain.handle('scan', async (_e, dir) => {
+  const scan = ++activeLibraryScan;
   const old = new Map(readCache(dir).map((t) => [t.path, t]));
   const hid = loadHidden();
-  const files = walk(dir).filter((f) => !hid.has(f));
+  const files = (await walk(dir)).filter((f) => !hid.has(f));
   const out = [], todo = [];
-  for (const f of files) {
-    let st;
-    try { st = fs.statSync(f); } catch { continue; }
-    const o = old.get(f);
-    const needsM4aCodec = path.extname(f).toLowerCase() === '.m4a' && !o?.codec;
-    if (o && o.v === 3 && !needsM4aCodec && o.mtime === st.mtimeMs && o.size === st.size) out.push(o); else todo.push([f, st]);
+  // Stat in batches so inspecting a large network library does not block Electron.
+  for (let i = 0; i < files.length; i += 64) {
+    const batch = files.slice(i, i + 64);
+    const stats = await Promise.all(batch.map(file => fs.promises.stat(file).catch(() => null)));
+    for (const [index, f] of batch.entries()) {
+      const st = stats[index];
+      if (!st?.isFile()) continue;
+      const o = old.get(f);
+      const needsM4aCodec = path.extname(f).toLowerCase() === '.m4a' && !o?.codec;
+      const needsFormatRefresh = o?.mqa === undefined && /\.(flac|mqa|dsf|dff|dsd|wv|wav|alac|m4[ab])$/i.test(f);
+      if (o && o.v === 3 && !needsM4aCodec && !needsFormatRefresh && o.mtime === st.mtimeMs && o.size === st.size) out.push(o); else todo.push([f, st]);
+    }
   }
   const changed = todo.length > 0 || out.length !== old.size;
   for (let i = 0; i < todo.length; i += 25) {
     out.push(...await Promise.all(todo.slice(i, i + 25).map(async ([f, st]) => ({ ...(await readTrack(f)), mtime: st.mtimeMs, size: st.size }))));
   }
   sortT(out);
-  try { fs.writeFileSync(LIB(), JSON.stringify({ dir, tracks: out })); } catch {}
-  return { tracks: out.map((track) => ({ ...track, url: mediaUrl(track.path) })), changed };
+  if (changed && scan === activeLibraryScan) {
+    const temp = LIB() + '.' + crypto.randomUUID() + '.tmp';
+    try {
+      await fs.promises.writeFile(temp, JSON.stringify({ dir, tracks: out }));
+      if (scan === activeLibraryScan) fs.renameSync(temp, LIB());
+    } catch (error) {
+      console.warn('Não foi possível atualizar o cache da biblioteca:', error.code || error.name);
+    } finally { await fs.promises.rm(temp, { force: true }).catch(() => {}); }
+  }
+  return { tracks: out.map(rendererTrack), changed };
 });
+
+function fetchOnline(url, options) {
+  return fetch(url, { ...options, signal: AbortSignal.timeout(12_000) });
+}
 
 const LDIR = () => path.join(app.getPath('userData'), 'lyrics');
 async function fromLrclib(m) {
   const H = { 'User-Agent': 'Cobre/2.2 (uso pessoal)' };
   const qs = (o) => new URLSearchParams(o).toString();
   try {
-    let res = await fetch('https://lrclib.net/api/get?' + qs({ artist_name: m.artist, track_name: m.title, album_name: m.album || '', duration: Math.round(m.dur || 0) }), { headers: H });
+    let res = await fetchOnline('https://lrclib.net/api/get?' + qs({ artist_name: m.artist, track_name: m.title, album_name: m.album || '', duration: Math.round(m.dur || 0) }), { headers: H });
     let j = res.ok ? await res.json() : null;
     if (!j) {
-      res = await fetch('https://lrclib.net/api/search?' + qs({ artist_name: m.artist, track_name: m.title }), { headers: H });
+      res = await fetchOnline('https://lrclib.net/api/search?' + qs({ artist_name: m.artist, track_name: m.title }), { headers: H });
       if (!res.ok) return null;
       j = (await res.json())[0];
     }
@@ -288,11 +331,11 @@ const clean = (s) => String(s || '').replace(/["\\]/g, '');
 async function fromNet(artist, album, file) {
   try {
     const qs = encodeURIComponent(`release:"${clean(album)}" AND artist:"${clean(artist)}"`);
-    const res = await fetch(`https://musicbrainz.org/ws/2/release/?query=${qs}&limit=5&fmt=json`, { headers: UA });
+    const res = await fetchOnline(`https://musicbrainz.org/ws/2/release/?query=${qs}&limit=5&fmt=json`, { headers: UA });
     if (!res.ok) return null;
     const r = await res.json();
     for (const rel of r.releases || []) {
-      const c = await fetch(`https://coverartarchive.org/release/${rel.id}/front-500`, { headers: UA });
+      const c = await fetchOnline(`https://coverartarchive.org/release/${rel.id}/front-500`, { headers: UA });
       if (c.ok) { fs.writeFileSync(file, Buffer.from(await c.arrayBuffer())); return true; }
     }
     return false;
@@ -341,12 +384,12 @@ const dqueued = (fn) => { const p = dq.then(fn); dq = p.catch(() => {}).then(() 
 const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
 async function fromDeezer(name, file) {
   try {
-    const res = await fetch('https://api.deezer.com/search/artist?limit=5&q=' + encodeURIComponent(name), { headers: UA });
+    const res = await fetchOnline('https://api.deezer.com/search/artist?limit=5&q=' + encodeURIComponent(name), { headers: UA });
     if (!res.ok) return null;
     const a = ((await res.json()).data || []).find((x) => norm(x.name) === norm(name));
     const u = a && (a.picture_xl || a.picture_big);
     if (!u || /\/images\/artist\/\/|default/i.test(u)) return false;
-    const img = await fetch(u);
+    const img = await fetchOnline(u);
     if (!img.ok) return null;
     fs.writeFileSync(file, Buffer.from(await img.arrayBuffer()));
     return true;
@@ -433,7 +476,7 @@ ipcMain.handle('readFile', async (_e, p) => {
 ipcMain.handle('health', async () => {
   const v = process.versions; let latest = null;
   try {
-    const r = await fetch('https://api.github.com/repos/electron/electron/releases/latest', { headers: { 'User-Agent': 'Cobre' } });
+    const r = await fetchOnline('https://api.github.com/repos/electron/electron/releases/latest', { headers: { 'User-Agent': 'Cobre' } });
     if (r.ok) latest = (await r.json()).tag_name;
   } catch {}
   return { electron: v.electron, chrome: v.chrome, node: v.node, latest };
@@ -461,7 +504,7 @@ async function bestCover(artist, album) {
   const cands = [];
   const grab = async (url) => {
     try {
-      const r = await fetch(url, { headers: UA });
+      const r = await fetchOnline(url, { headers: UA });
       if (!r.ok) return;
       const b = Buffer.from(await r.arrayBuffer()), s = nativeImage.createFromBuffer(b).getSize();
       if (s.width) cands.push({ b, w: s.width, ht: s.height });
@@ -469,11 +512,11 @@ async function bestCover(artist, album) {
   };
   try {
     const qs = encodeURIComponent(`release:"${clean(album)}" AND artist:"${clean(artist)}"`);
-    const res = await queued(() => fetch(`https://musicbrainz.org/ws/2/release/?query=${qs}&limit=3&fmt=json`, { headers: UA }));
+    const res = await queued(() => fetchOnline(`https://musicbrainz.org/ws/2/release/?query=${qs}&limit=3&fmt=json`, { headers: UA }));
     if (res.ok) for (const rel of ((await res.json()).releases || []).slice(0, 3)) await grab(`https://coverartarchive.org/release/${rel.id}/front`);
   } catch {}
   try {
-    const r = await dqueued(() => fetch('https://api.deezer.com/search/album?limit=5&q=' + encodeURIComponent(`${artist} ${album}`), { headers: UA }));
+    const r = await dqueued(() => fetchOnline('https://api.deezer.com/search/album?limit=5&q=' + encodeURIComponent(`${artist} ${album}`), { headers: UA }));
     if (r.ok) {
       const a = ((await r.json()).data || []).find((x) => norm(x.title).includes(norm(album)) && norm(x.artist?.name || '') === norm(artist));
       if (a && (a.cover_xl || a.cover_big)) await grab(a.cover_xl || a.cover_big);
@@ -569,7 +612,7 @@ app.on('window-all-closed', () => { if (win) app.quit(); });
 let cobreFeatures = {}, cobreIdentity = {};
 try { cobreIdentity = require('./cobre-id-main').init({ app, ipcMain, BrowserWindow, safeStorage, version: app.getVersion(), remoteHostActive: () => Boolean(cobreFeatures.isRemoteActive?.()), remoteIdentityChanged: () => cobreFeatures.refreshDiscovery?.() }) || {}; } catch (e) { console.error('cobre-id', e); }
 try {
-  cobreFeatures = require('./features-main')({ app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin: () => win, authorizeHostGrant: (token) => cobreIdentity.validateHostGrant?.(token), H: { curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB, mediaUrl } }) || {};
+  cobreFeatures = require('./features-main')({ app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin: () => win, authorizeHostGrant: (token) => cobreIdentity.validateHostGrant?.(token), H: { fetchOnline, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB, mediaUrl } }) || {};
 } catch (e) { console.error('features-main', e); }
 try { require('./update-main')({ app, ipcMain, getWin: () => win }); } catch (e) { console.error('cobre-updater', e); }
 

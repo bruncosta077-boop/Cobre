@@ -1,5 +1,13 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.21.2 — DSD, DSF, DFF e identificação MQA
+
+- DSD64 a DSD512 em DSF e DFF usa uma cópia FLAC com PCM de 24 bits e 176,4 kHz. O original fica intacto e a saída segue a taxa do motor.
+- Arquivos MQA sinalizados por nome ou metadados aparecem como MQA e tocam o áudio base. O teste usou FLAC com sinalização simulada.
+- A reanálise roda em lotes fora do caminho síncrono de leitura de pastas. Uma pasta indisponível preserva o catálogo anterior.
+- A letra antiga sai da tela ao trocar de faixa. Consultas online de letras, capas e metadados têm limite de espera.
+- Testes e pendências da revisão em docs/REVISAO-DESKTOP-3.21.2.md.
+
 ## 3.21.1 — saída exclusiva e disponibilidade do dispositivo
 
 - Inclui o WASAPI exclusivo da 3.21.0.

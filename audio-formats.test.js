@@ -21,3 +21,34 @@ for (const codec of ['alac','aac']) {
     assert.equal(await compatibleFile(source,dir),a);
   });
 }
+
+test('converts DSD512 to seekable 24-bit PCM in a supported FLAC rate', { skip: process.platform !== 'win32' }, async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cobre-dsd-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const rate = 22_579_200;
+  const blockSize = 4096;
+  const samplesPerChannel = blockSize * 8 * 50;
+  const data = Buffer.alloc(samplesPerChannel / 8 * 2, 0x69);
+  const header = Buffer.alloc(92);
+  header.write('DSD ');
+  header.writeBigUInt64LE(28n, 4);
+  header.writeBigUInt64LE(BigInt(header.length + data.length), 12);
+  header.write('fmt ', 28);
+  header.writeBigUInt64LE(52n, 32);
+  for (const [offset, value] of [[40, 1], [48, 2], [52, 2], [56, rate], [60, 1], [72, blockSize]]) {
+    header.writeUInt32LE(value, offset);
+  }
+  header.writeBigUInt64LE(BigInt(samplesPerChannel), 64);
+  header.write('data', 80);
+  header.writeBigUInt64LE(BigInt(data.length + 12), 84);
+  const source = path.join(dir, 'sample.dsf');
+  await fs.writeFile(source, Buffer.concat([header, data]));
+  const output = await compatibleFile(source, path.join(dir, 'cache'));
+  const { parseFile } = await import('music-metadata');
+  const pcm = (await parseFile(output)).format;
+  assert.equal(pcm.codec, 'FLAC');
+  assert.equal(pcm.bitsPerSample, 24);
+  assert.equal(pcm.sampleRate, 176_400);
+  assert.equal(pcm.numberOfChannels, 2);
+  assert.ok(Math.abs(pcm.duration - samplesPerChannel / rate) < .01);
+});

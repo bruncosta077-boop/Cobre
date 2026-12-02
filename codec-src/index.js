@@ -9,7 +9,7 @@ const formats = {
   mp3:'audio/mpeg', flac:'audio/flac', wav:'audio/wav', ogg:'audio/ogg', oga:'audio/ogg',
   m4a:'audio/mp4', m4b:'audio/mp4', aac:'audio/aac', opus:'audio/ogg', alac:'audio/mp4',
   aif:'audio/aiff', aiff:'audio/aiff', aifc:'audio/aiff', wma:'audio/x-ms-wma', ape:'audio/ape',
-  wv:'audio/wavpack', dsf:'audio/dsf', dff:'audio/dff', caf:'audio/x-caf', tta:'audio/x-tta',
+  wv:'audio/wavpack', mqa:'audio/flac', dsd:'application/octet-stream', dsf:'audio/dsf', dff:'audio/dff', caf:'audio/x-caf', tta:'audio/x-tta',
   mpc:'audio/x-musepack', ac3:'audio/ac3', eac3:'audio/eac3', dts:'audio/vnd.dts', mka:'audio/x-matroska',
   amr:'audio/amr', au:'audio/basic', tak:'audio/x-tak', oma:'audio/atrac', mp2:'audio/mpeg',
 };
@@ -28,11 +28,14 @@ async function unpack(dir) {
   finally { await fs.rm(tmp, { force: true }); }
   return exe;
 }
-function convert(exe, file, output) {
+const dsdExtensions = new Set(['.dsd', '.dsf', '.dff']);
+function convert(exe, file, output, dsd) {
+  // DSD256/512 decode to rates outside the FLAC and playback limits.
+  const pcm = dsd ? ['-ar', '176400', '-sample_fmt', 's32', '-bits_per_raw_sample', '24'] : [];
   return new Promise((resolve, reject) => {
     const child = spawn(exe, ['-nostdin','-v','error','-xerror','-protocol_whitelist','file','-i',file,
       '-map','0:a:0','-map_metadata','-1','-vn','-sn','-dn','-threads','2','-c:a','flac',
-      '-compression_level','0','-f','flac','-n',output], { windowsHide:true, stdio:'ignore' });
+      ...pcm,'-compression_level','0','-f','flac','-n',output], { windowsHide:true, stdio:'ignore' });
     children.add(child);
     const timer = setTimeout(() => child.kill(), 10 * 60 * 1000);
     child.once('error', reject);
@@ -56,16 +59,20 @@ async function prune(dir, current) {
       await fs.unlink(entry.file).catch(() => {});
   }
 }
-async function compatibleFile(file, dir, signal) {
+async function compatibleFile(file, dir, signal, codec) {
+  const dsd = dsdExtensions.has(path.extname(file).toLowerCase()) || /^DSD\b|^DST\b/i.test(codec || '');
   const stat = await fs.stat(file);
   if (!stat.isFile()) throw Error('Arquivo de áudio indisponível');
   await fs.mkdir(dir, { recursive:true });
-  const id = sha(JSON.stringify([file, stat.size, stat.mtimeMs]));
+  const cacheKey = [file, stat.size, stat.mtimeMs];
+  if (dsd) cacheKey.push('dsd-pcm24-176400');
+  const id = sha(JSON.stringify(cacheKey));
   const out = path.join(dir,id+'.flac');
   if (await fs.stat(out).then(s => s.size > 0, () => false)) return out;
   while (!jobs.has(out) && jobs.size >= 2) {
     signal?.throwIfAborted();
     await Promise.race(jobs.values()).catch(() => {});
+    if (await fs.stat(out).then(s => s.size > 0, () => false)) return out;
   }
   signal?.throwIfAborted();
   if (!jobs.has(out)) {
@@ -73,7 +80,7 @@ async function compatibleFile(file, dir, signal) {
       const tmp = out + '.' + crypto.randomUUID() + '.part';
       try {
         if (!engines.has(dir)) engines.set(dir, unpack(dir).catch(error => { engines.delete(dir); throw error; }));
-        await convert(await engines.get(dir), file, tmp);
+        await convert(await engines.get(dir), file, tmp, dsd);
         await fs.rename(tmp,out);
         await prune(dir,out).catch(() => {});
         return out;

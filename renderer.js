@@ -132,7 +132,7 @@ let act = 0, audio = decks[0].el, nxt = null, swapTimer = null;
 const failedTracks = new Set();
 const trX = () => fx.tr === 'gapless' ? 0 : (+fx.tr || 0);
 
-const nativeFormats = new Set(['MP3','MP2','FLAC','WAV','OGG','OGA','M4A','M4B','AAC','OPUS']);
+const nativeFormats = new Set(['MP3','MP2','FLAC','WAV','OGG','OGA','M4A','M4B','AAC','OPUS','MQA']);
 function trackPlaybackUrl(t) {
   return nativeFormats.has(t.fmt.toUpperCase()) && !/alac|apple lossless|ac-?3|dts/i.test(t.codec || '')
     ? t.url : t.url + '?compat=1';
@@ -161,7 +161,7 @@ function advance() {
 function schedule() {
   countPlay();
   const nx = q[pos + 1], rem = playbackDuration() - audio.currentTime;
-  if (fx.tr === 'off' || !nx || !isFinite(rem)) return;
+  if (fx.tr === 'off' || audio.seeking || !nx || !Number.isFinite(rem) || playbackDuration() <= 0) return;
   if (rem < 15 && (!nxt || nxt.t !== nx)) {
     const d = decks[1 - act];
     d.el.src = trackPlaybackUrl(nx); d.el.load(); d.g.gain.value = 0;
@@ -193,6 +193,7 @@ let lib = [], view = [], q = [], pos = -1, shuffle = false, repeat = false, seek
 let lines = [], synced = false, li = -1, tab = 'lib', gs = [];
 let mode = localStorage.mode || 'albums', scope = { artist: null, album: null }, net = localStorage.net !== '0';
 const cur = () => q[pos];
+const formatLabel = (track) => track.mqa ? 'MQA · áudio base' : track.fmt;
 const playbackDuration = () => window.CobrePlaybackDuration.effectiveDuration(audio.duration, cur()?.dur);
 let revs = {}, rvTimer, rvOpen = false;
 let VERSION = '3.17.1';
@@ -219,17 +220,26 @@ const review = (t) => api.open('https://www.google.com/search?q=' + encodeURICom
 
 const row = (t, attr, num, cls = '', extra = '') =>
   `<div class="row${cls}" ${attr}><span class="n">${num}</span><span class="tt"><b>${esc(t.title)}</b><i>${esc(t.artist || 'Artista desconhecido')}${extra ? ' · ' + extra : ''}</i></span>` +
-  `<span class="al">${esc(t.album)}</span><span><span class="fmt f-${esc(t.fmt.toLowerCase())}">${esc(t.fmt)}</span>${hrOn && t.hr ? '<span class="hrb" title="Hi-Res">Hi-Res</span>' : ''}</span><span class="d">${fmt(t.dur)}</span></div>`;
+  `<span class="al">${esc(t.album)}</span><span><span class="fmt f-${esc(t.fmt.toLowerCase())}">${esc(formatLabel(t))}</span>${hrOn && t.hr ? '<span class="hrb" title="Hi-Res">Hi-Res</span>' : ''}</span><span class="d">${fmt(t.dur)}</span></div>`;
 
+let libraryLoad = 0;
 async function load(dir) {
-  localStorage.dir = dir;
-  const c = await api.cached(dir);
+  const request = ++libraryLoad;
+  const c = await api.cached(dir).catch(() => []);
+  if (request !== libraryLoad) return;
   if (c.length) {
     lib = c; scope = { artist: null, album: null };
     $('#status').textContent = c.length + ' músicas · verificando mudanças…';
     render();
   } else $('#status').textContent = 'Lendo biblioteca…';
-  const r = await api.scan(dir);
+  let r;
+  try { r = await api.scan(dir); }
+  catch {
+    if (request === libraryLoad) $('#status').textContent = 'Não foi possível ler a pasta. Confira se ela está disponível.';
+    return;
+  }
+  if (request !== libraryLoad) return;
+  localStorage.dir = dir;
   if (r.changed || !c.length) { lib = r.tracks; scope = { artist: null, album: null }; render(); }
   $('#status').textContent = lib.length ? '' : 'Nenhuma música encontrada. Escolha outra pasta.';
 }
@@ -322,7 +332,7 @@ function go(t, d, X) {
   }
   $('#title').textContent = t.title;
   $('#meta').textContent = [t.artist, t.album].filter(Boolean).join(' · ') || 'Artista desconhecido';
-  $('#spec').innerHTML = `<span class="fmt f-${esc(t.fmt.toLowerCase())}">${esc(t.fmt)}</span>${hrOn && t.hr ? '<span class="hrb">Hi-Res</span>' : ''}${esc(t.spec)}<button class="ibtn" data-an title="Analisar arquivo (espectro)" aria-label="Analisar arquivo"><svg><use href="#i-spec"/></svg></button>`;
+  $('#spec').innerHTML = `<span class="fmt f-${esc(t.fmt.toLowerCase())}">${esc(formatLabel(t))}</span>${hrOn && t.hr ? '<span class="hrb">Hi-Res</span>' : ''}${esc(t.spec)}<button class="ibtn" data-an title="Analisar arquivo (espectro)" aria-label="Analisar arquivo"><svg><use href="#i-spec"/></svg></button>`;
   $('#cover').style.backgroundImage = '';
   $('#cover').textContent = 'Sem capa';
   getCover(t).then((u) => {
@@ -387,11 +397,17 @@ function prev() {
 
 function toggle() {
   if (!cur()) { if (view.length) start(view[0]); return; }
-  audio.paused ? audio.play() : audio.pause();
+  if (audio.paused) requestPlay(audio); else audio.pause();
 }
 
 async function loadLyrics(t) {
-  const text = await api.lyrics(t.path, { title: t.title, artist: t.artist, album: t.album, dur: t.dur }, netL);
+  lines = []; synced = false; li = -1;
+  for (const id of ["#lyr", "#clyr"]) {
+    const panel = $(id);
+    panel.className = "plain";
+    panel.textContent = "Buscando letra…";
+  }
+  const text = await api.lyrics(t.path, { title: t.title, artist: t.artist, album: t.album, dur: t.dur }, netL).catch(() => '');
   if (cur() !== t) return;
   lines = []; li = -1;
   const plain = [];
