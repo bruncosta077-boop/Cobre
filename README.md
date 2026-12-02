@@ -13,7 +13,7 @@ Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilu
 
 Os pacotes públicos mais recentes estão na [página de lançamentos](https://github.com/bruncosta077-boop/Cobre/releases).
 
-- **[Baixar Cobre Desktop 3.20.0](https://github.com/bruncosta077-boop/Cobre/releases/tag/cobre-desktop-v3.20.0):** instalador Windows, ZIP portátil, pacotes de atualização e checksums.
+- **[Baixar a versão mais recente](https://github.com/bruncosta077-boop/Cobre/releases/latest):** instalador Windows, ZIP portátil, pacotes de atualização e checksums.
 
 ## Sobre o projeto
 
