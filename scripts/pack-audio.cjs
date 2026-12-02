@@ -15,7 +15,7 @@ try {
     fs.copyFileSync(path.join(source, name), path.join(stage, name));
   }
   fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({
-    name:'cobre-audio', version:'1.0.2', private:true, main:'index.js', binarySHA256
+    name:'cobre-audio', version:'1.0.3', private:true, main:'index.js', binarySHA256
   }));
   fs.writeFileSync(path.join(stage,'ffmpeg.gz'), zlib.gzipSync(binary,{level:9}));
   fs.mkdirSync(output, {recursive:true});

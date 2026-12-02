@@ -7,6 +7,7 @@ const mm = require('music-metadata');
 
 const { Readable } = require('node:stream');
 const parseByteRange = require('./byte-range');
+const { createTrackIds, fileKey } = require('./track-ids');
 const audioEngine = require('cobre-audio');
 const EXT = new Set(Object.keys(audioEngine.formats).map(ext => '.' + ext));
 protocol.registerSchemesAsPrivileged([{ scheme: 'cobre', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
@@ -120,6 +121,39 @@ const mediaUrl = (file) => {
 function resolveMediaUrl(value) {
   try { const url = new URL(value); if (url.protocol !== 'cobre:' || url.hostname !== 'app') return null; return mediaById.get(url.pathname.split('/')[2]) || null; } catch { return null; }
 }
+let preparation;
+const fromPlayer = event => event.sender === win?.webContents && event.senderFrame?.url === 'cobre://app/index.html';
+ipcMain.handle('audio:prepare', async (event, url, id) => {
+  if (!fromPlayer(event) || !Number.isSafeInteger(id) || id < 1 || typeof url !== 'string') return { ok: false };
+  const file = resolveMediaUrl(url);
+  if (!file || !sourceCodecs.has(file) || !EXT.has(path.extname(file).toLowerCase())) return { ok: false };
+  preparation?.controller.abort();
+  const job = { id, controller: new AbortController() };
+  preparation = job;
+  const { signal } = job.controller;
+  const abort = () => job.controller.abort();
+  event.sender.once('destroyed', abort);
+  const navigation = (_e, _url, _same, mainFrame) => { if (mainFrame) abort(); };
+  event.sender.on('did-start-navigation', navigation);
+  try {
+    const converted = await audioEngine.compatibleFile(file, path.join(app.getPath('userData'), 'decoded-audio'),
+      signal, sourceCodecs.get(file), seconds => {
+        if (!signal.aborted && !event.sender.isDestroyed()) event.sender.send('audio:progress', id, seconds);
+      });
+    const metadata = await mm.parseFile(converted, { skipCovers: true }).catch(() => null);
+    signal.throwIfAborted();
+    const format = metadata?.format;
+    return { ok: true, url: mediaUrl(converted), rate: format?.sampleRate, bits: format?.bitsPerSample, channels: format?.numberOfChannels };
+  } catch { return { ok: false, canceled: signal.aborted }; }
+  finally {
+    event.sender.removeListener('destroyed', abort);
+    event.sender.removeListener('did-start-navigation', navigation);
+    if (preparation === job) preparation = null;
+  }
+});
+ipcMain.on('audio:cancel', (event, id) => {
+  if (fromPlayer(event) && preparation?.id === id) preparation.controller.abort();
+});
 function installAppProtocol() {
   protocol.handle('cobre', async (request) => {
     try {
@@ -197,7 +231,7 @@ async function walk(directory) {
 
 async function readTrack(p) {
   const base = path.basename(p, path.extname(p));
-  const t = { path: p, url: mediaUrl(p), title: base, artist: '', album: '', no: 0, dur: 0, fmt: path.extname(p).slice(1).toUpperCase(), codec: path.extname(p).slice(1).toUpperCase(), hi: false, spec: '', year: 0, genre: '', sr: 0, bits: 0, hr: false, v: 3 };
+  const t = { path: p, url: mediaUrl(p), title: base, artist: '', album: '', no: 0, dur: 0, fmt: path.extname(p).slice(1).toUpperCase(), codec: path.extname(p).slice(1).toUpperCase(), hi: false, spec: '', year: 0, genre: '', sr: 0, bits: 0, channels: 0, hr: false, v: 3 };
   try {
     const m = await mm.parseFile(p, { skipCovers: true });
     t.title = m.common.title || base;
@@ -217,6 +251,7 @@ async function readTrack(p) {
         /^MQAENCODER$/i.test(id) ? Boolean(String(value).trim()) : /(?:^|:)ENCODER$/i.test(id) && /\bMQAEncode/i.test(String(value)))
     );
     t.sr = f.sampleRate || 0; t.bits = f.bitsPerSample || 0;
+    t.channels = f.numberOfChannels || 0;
     t.hr = dsd || (!!f.lossless && ((f.bitsPerSample || 0) >= 24 || (f.sampleRate || 0) >= 88200));
     t.spec = dsd && t.sr
       ? 'DSD' + Math.round(t.sr / 44100) + ' · PCM na saída'
@@ -234,8 +269,14 @@ ipcMain.handle('pick', async () => {
 
 const LIB = () => path.join(app.getPath('userData'), 'library.json');
 const sortT = (a) => a.sort((x, y) => (x.artist + x.album).localeCompare(y.artist + y.album) || x.no - y.no || x.title.localeCompare(y.title));
+function readLibrary() {
+  try { return JSON.parse(fs.readFileSync(LIB(), 'utf8')); }
+  catch (error) { if (error.code === 'ENOENT') return {}; throw error; }
+}
+const assignTrackIds = createTrackIds(() => path.join(app.getPath('userData'), 'track-ids.json'),
+  () => readLibrary().tracks || []);
 function readCache(dir) {
-  try { const c = JSON.parse(fs.readFileSync(LIB(), 'utf8')); return c?.dir === dir && Array.isArray(c.tracks) ? c.tracks : []; } catch { return []; }
+  try { const c = readLibrary(); return c?.dir === dir && Array.isArray(c.tracks) ? c.tracks : undefined; } catch { return undefined; }
 }
 
 function rendererTrack(track) {
@@ -243,43 +284,51 @@ function rendererTrack(track) {
   return { ...track, url: mediaUrl(track.path) };
 }
 
-ipcMain.handle('cached', (_e, dir) => sortT(readCache(dir)).map(rendererTrack));
+ipcMain.handle('cached', (_e, dir) => sortT((readCache(dir) || []).map((t, index) => ({ ...t, id: t.id ?? index }))).map(rendererTrack));
 
 let activeLibraryScan = 0;
 ipcMain.handle('scan', async (_e, dir) => {
   const scan = ++activeLibraryScan;
-  const old = new Map(readCache(dir).map((t) => [t.path, t]));
+  assignTrackIds([]);
+  const cached = readCache(dir);
+  const old = new Map((cached || []).map(t => [t.path, t]));
   const hid = loadHidden();
   const files = (await walk(dir)).filter((f) => !hid.has(f));
   const out = [], todo = [];
   // Stat in batches so inspecting a large network library does not block Electron.
   for (let i = 0; i < files.length; i += 64) {
     const batch = files.slice(i, i + 64);
-    const stats = await Promise.all(batch.map(file => fs.promises.stat(file).catch(() => null)));
+    const stats = await Promise.all(batch.map(file => fs.promises.stat(file, { bigint: true }).catch(() => null)));
     for (const [index, f] of batch.entries()) {
       const st = stats[index];
       if (!st?.isFile()) continue;
       const o = old.get(f);
       const needsM4aCodec = path.extname(f).toLowerCase() === '.m4a' && !o?.codec;
       const needsFormatRefresh = o?.mqa === undefined && /\.(flac|mqa|dsf|dff|dsd|wv|wav|alac|m4[ab])$/i.test(f);
-      if (o && o.v === 3 && !needsM4aCodec && !needsFormatRefresh && o.mtime === st.mtimeMs && o.size === st.size) out.push(o); else todo.push([f, st]);
+      const mtime = Number(st.mtimeNs) / 1e6, size = Number(st.size), identity = fileKey(st);
+      if (o && o.v === 3 && !needsM4aCodec && !needsFormatRefresh && o.channels !== undefined && Math.abs(o.mtime - mtime) < 0.001 && o.size === size) {
+        out.push(o.identity === identity ? o : { ...o, identity });
+      } else todo.push([f, { mtime, size, identity }]);
     }
   }
-  const changed = todo.length > 0 || out.length !== old.size;
+  const changed = !cached || todo.length > 0 || out.length !== old.size ||
+    out.some(t => t !== old.get(t.path) || !Number.isInteger(t.id));
   for (let i = 0; i < todo.length; i += 25) {
-    out.push(...await Promise.all(todo.slice(i, i + 25).map(async ([f, st]) => ({ ...(await readTrack(f)), mtime: st.mtimeMs, size: st.size }))));
+    out.push(...await Promise.all(todo.slice(i, i + 25).map(async ([f, stat]) => ({ ...(await readTrack(f)), ...stat }))));
   }
-  sortT(out);
+  if (scan !== activeLibraryScan) return { tracks: [], changed: false };
+  const visible = sortT(out.filter(t => !hid.has(t.path)));
+  const tracks = assignTrackIds(visible);
   if (changed && scan === activeLibraryScan) {
     const temp = LIB() + '.' + crypto.randomUUID() + '.tmp';
     try {
-      await fs.promises.writeFile(temp, JSON.stringify({ dir, tracks: out }));
-      if (scan === activeLibraryScan) fs.renameSync(temp, LIB());
+      await fs.promises.writeFile(temp, JSON.stringify({ dir, tracks }));
+      if (scan === activeLibraryScan && !tracks.some(t => hid.has(t.path))) fs.renameSync(temp, LIB());
     } catch (error) {
       console.warn('Não foi possível atualizar o cache da biblioteca:', error.code || error.name);
     } finally { await fs.promises.rm(temp, { force: true }).catch(() => {}); }
   }
-  return { tracks: out.map(rendererTrack), changed };
+  return { tracks: tracks.filter(t => !hid.has(t.path)).map(rendererTrack), changed };
 });
 
 function fetchOnline(url, options) {
@@ -456,9 +505,13 @@ function loadHidden() { if (!hidden) { try { hidden = new Set(JSON.parse(fs.read
 const saveHidden = () => { try { fs.writeFileSync(HID(), JSON.stringify([...hidden])); } catch {} };
 function dropFromCache(paths) {
   try {
-    const c = JSON.parse(fs.readFileSync(LIB(), 'utf8')), s = new Set(paths);
-    c.tracks = c.tracks.filter((t) => !s.has(t.path));
-    fs.writeFileSync(LIB(), JSON.stringify(c));
+    const c = readLibrary(), s = new Set(paths);
+    if (!c.tracks?.some(t => s.has(t.path))) return;
+    assignTrackIds([]);
+    c.tracks = c.tracks.map((t, index) => ({ ...t, id: t.id ?? index })).filter(t => !s.has(t.path));
+    const temporary = LIB() + '.remove.tmp';
+    try { fs.writeFileSync(temporary, JSON.stringify(c)); fs.renameSync(temporary, LIB()); }
+    finally { fs.rmSync(temporary, { force: true }); }
   } catch {}
 }
 ipcMain.handle('hide', (_e, paths) => { const h = loadHidden(); paths.forEach((p) => h.add(p)); saveHidden(); dropFromCache(paths); return true; });

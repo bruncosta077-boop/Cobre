@@ -1,5 +1,12 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.22.0 — caminho do áudio, conversão e biblioteca
+
+- O visor **Caminho do áudio** abre pelo selo de formato no player ou pelo menu de saída. Mostra a origem, a preparação em FLAC quando necessária, a conversão de taxa, os ajustes do Cobre e a saída ativa. Em WASAPI exclusivo, mostra o dispositivo e o formato aceito pelo driver.
+- A preparação de ALAC, DSD e outros formatos compatíveis exibe progresso e pode ser cancelada sem pular a faixa. Pressionar Tocar inicia uma nova tentativa. Outras sessões que usam a mesma conversão continuam normalmente.
+- IDs persistentes para catálogo, capas, streaming e controle remoto. A migração preserva os números da biblioteca atual. Reanalisar a pasta, reordenar faixas ou adicionar arquivos mantém os IDs existentes.
+- WASAPI exclusivo validado em duas saídas físicas a 44,1 kHz. O DAC USB NICEHCK aceitou PCM de 24 bits e a saída HDMI LG aceitou PCM de 16 bits. Os testes usaram volume zerado e conferiram reprodução ALAC, avanço na faixa, bloqueio de segunda abertura e liberação do dispositivo.
+
 ## 3.21.2 — DSD, DSF, DFF e identificação MQA
 
 - DSD64 a DSD512 em DSF e DFF usa uma cópia FLAC com PCM de 24 bits e 176,4 kHz. O original fica intacto e a saída segue a taxa do motor.

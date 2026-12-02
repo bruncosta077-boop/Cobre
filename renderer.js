@@ -133,9 +133,52 @@ const failedTracks = new Set();
 const trX = () => fx.tr === 'gapless' ? 0 : (+fx.tr || 0);
 
 const nativeFormats = new Set(['MP3','MP2','FLAC','WAV','OGG','OGA','M4A','M4B','AAC','OPUS','MQA']);
-function trackPlaybackUrl(t) {
-  return nativeFormats.has(t.fmt.toUpperCase()) && !/alac|apple lossless|ac-?3|dts/i.test(t.codec || '')
-    ? t.url : t.url + '?compat=1';
+const needsConversion = t => !nativeFormats.has(t.fmt.toUpperCase()) || /alac|apple lossless|ac-?3|dts/i.test(t.codec || '');
+let conversionId = 0, conversion = null, convertedAudio = null, conversionCanceled = false;
+function clearConversion(cancel = false) {
+  if (cancel && conversion) api.ipc.send('audio:cancel', conversion.id);
+  conversion = null;
+  $('#audio-preparation').hidden = true;
+}
+function stopConversion() {
+  if (!conversion) return;
+  clearConversion(true);
+  conversionCanceled = true;
+  toast('Preparação cancelada. Pressione Tocar para tentar de novo.');
+}
+$('#audio-cancel').onclick = stopConversion;
+api.ipc.on('audio:progress', (id, seconds) => {
+  if (conversion?.id !== id) return;
+  const bar = $('#audio-conversion-progress');
+  const fraction = Number.isFinite(seconds) && conversion.track.dur > 0
+    ? Math.min(99, Math.max(0, Math.floor(seconds / conversion.track.dur * 100))) : null;
+  if (fraction === null) bar.removeAttribute('value');
+  else bar.value = fraction;
+  $('#audio-conversion-label').textContent = fraction === null ? 'Preparando áudio…' : 'Preparando áudio · ' + fraction + '%';
+  $('#audio-preparation').hidden = false;
+});
+async function prepareTrack(track) {
+  clearConversion(true);
+  convertedAudio = null;
+  conversionCanceled = false;
+  const deck = audio, id = ++conversionId;
+  conversion = { id, track };
+  deck.pause();
+  deck.removeAttribute('src');
+  deck.load();
+  let result;
+  try { result = await api.ipc.invoke('audio:prepare', track.url, id); }
+  catch { result = { ok: false }; }
+  if (conversion?.id !== id) return;
+  if (!result.ok) {
+    if (result.canceled) stopConversion();
+    else { clearConversion(); handlePlaybackError(); }
+    return;
+  }
+  clearConversion();
+  convertedAudio = result;
+  deck.src = result.url;
+  requestPlay(deck);
 }
 function requestPlay(el) {
   el.play().catch(error => { if (error.name !== 'AbortError' && !el.error) toast('Não foi possível iniciar a reprodução.'); });
@@ -164,7 +207,8 @@ function schedule() {
   if (fx.tr === 'off' || audio.seeking || !nx || !Number.isFinite(rem) || playbackDuration() <= 0) return;
   if (rem < 15 && (!nxt || nxt.t !== nx)) {
     const d = decks[1 - act];
-    d.el.src = trackPlaybackUrl(nx); d.el.load(); d.g.gain.value = 0;
+    d.el.src = needsConversion(nx) ? nx.url + '?compat=1' : nx.url;
+    d.el.load(); d.g.gain.value = 0;
     nxt = { t: nx, d };
   }
   const X = trX();
@@ -321,18 +365,25 @@ function mark() {
 
 function go(t, d, X) {
   clearTimeout(swapTimer); swapTimer = null; counted = false;
+  clearConversion(true); convertedAudio = null; conversionCanceled = false;
   seeking = false;
-  if (d) swap(d, X);
+  if (d) {
+    swap(d, X);
+    if (needsConversion(t)) convertedAudio = /^DSD\b|^DST\b/i.test(t.codec || '') || /^(DSD|DSF|DFF)$/i.test(t.fmt)
+      ? { rate: 176400, bits: 24, channels: t.channels } : {};
+  }
   else {
     nxt = null;
     decks.forEach((k, i) => { k.g.gain.cancelScheduledValues(ctx.currentTime); k.g.gain.value = i === act ? 1 : 0; if (i !== act) k.el.pause(); });
     ctx.resume();
-    audio.src = trackPlaybackUrl(t);
-    requestPlay(audio);
+    $('#cur').textContent = '0:00'; $('#tot').textContent = fmt(t.dur) || '0:00';
+    $('#seek').value = 0; fill($('#seek'));
+    if (needsConversion(t)) void prepareTrack(t);
+    else { audio.src = t.url; requestPlay(audio); }
   }
   $('#title').textContent = t.title;
   $('#meta').textContent = [t.artist, t.album].filter(Boolean).join(' · ') || 'Artista desconhecido';
-  $('#spec').innerHTML = `<span class="fmt f-${esc(t.fmt.toLowerCase())}">${esc(formatLabel(t))}</span>${hrOn && t.hr ? '<span class="hrb">Hi-Res</span>' : ''}${esc(t.spec)}<button class="ibtn" data-an title="Analisar arquivo (espectro)" aria-label="Analisar arquivo"><svg><use href="#i-spec"/></svg></button>`;
+  $('#spec').innerHTML = `<button class="fmt f-${esc(t.fmt.toLowerCase())}" data-signal title="Caminho do áudio" aria-label="Caminho do áudio · ${esc(formatLabel(t))}">${esc(formatLabel(t))}</button>${hrOn && t.hr ? '<span class="hrb">Hi-Res</span>' : ''}${esc(t.spec)}<button class="ibtn" data-an title="Analisar arquivo (espectro)" aria-label="Analisar arquivo"><svg><use href="#i-spec"/></svg></button>`;
   $('#cover').style.backgroundImage = '';
   $('#cover').textContent = 'Sem capa';
   getCover(t).then((u) => {
@@ -372,10 +423,9 @@ function skipFailedTrack() {
 
 function handlePlaybackError() {
   const failed = cur();
-  if (!failed || failedTracks.has(failed)) return;
+  if (!failed || conversion || conversionCanceled || failedTracks.has(failed)) return;
   if (audio.src === failed.url && [3, 4].includes(audio.error?.code)) {
-    audio.src = failed.url + '?compat=1';
-    requestPlay(audio);
+    void prepareTrack(failed);
     return;
   }
   failedTracks.add(failed);
@@ -397,6 +447,8 @@ function prev() {
 
 function toggle() {
   if (!cur()) { if (view.length) start(view[0]); return; }
+  if (conversion) { stopConversion(); return; }
+  if (conversionCanceled) { void prepareTrack(cur()); return; }
   if (audio.paused) requestPlay(audio); else audio.pause();
 }
 
@@ -535,7 +587,10 @@ $('#queue').onclick = (e) => {
   const r = e.target.closest('.row');
   if (r) { pos = +r.dataset.p; go(cur()); }
 };
-$('#spec').onclick = (e) => { if (e.target.closest('[data-an]') && cur()) analyze(cur()); };
+$('#spec').onclick = (e) => {
+  if (e.target.closest('[data-signal]')) openSignalPath();
+  else if (e.target.closest('[data-an]') && cur()) analyze(cur());
+};
 $('#lyr').onclick = (e) => { const p = e.target.closest('.ln'); if (p && synced) audio.currentTime = lines[p.dataset.i].t; };
 $('#play').onclick = toggle;
 $('#next').onclick = () => next(false);
@@ -574,7 +629,7 @@ function folderHtml() {
 }
 function outHtml() {
   const o = [...$('#out').options];
-  return '<p class="ph">Saída de áudio</p>' + (window.CobreExclusive?.html() || '') + (o.map((x) => `<button class="it${x.selected ? ' on' : ''}" data-dev="${esc(x.value)}">${esc(x.textContent)}</button>`).join('') || '<p class="mu">Nenhuma saída encontrada.</p>');
+  return '<p class="ph">Saída de áudio</p><button class="it" data-act="signal">Caminho do áudio…</button>' + (window.CobreExclusive?.html() || '') + (o.map((x) => `<button class="it${x.selected ? ' on' : ''}" data-dev="${esc(x.value)}">${esc(x.textContent)}</button>`).join('') || '<p class="mu">Nenhuma saída encontrada.</p>');
 }
 let dyn = false;
 const ACC = [['Cobre', '#c9773f|#e6a06a'], ['Branco e rosa', '#f2f2f2|#f08cb5'], ['Preto e dourado', '#b8892b|#f4d479'], ['Azul e ciano', '#4a8de0|#5fd6e0'], ['Pôr do sol', '#e8604c|#f6b45c'], ['Roxo e rosa', '#8a63d2|#e07ab8'], ['Verde e limão', '#3fa66b|#c4e05c'], ['Dinâmica (cor da capa)', 'dyn']];
@@ -675,6 +730,7 @@ $('#pop').onclick = (e) => {
   if (!t) return;
   if (t.dataset.dev) { $('#out').value = t.dataset.dev; $('#out').onchange({ target: $('#out') }); $('#outb').title = 'Saída: ' + t.textContent; $('#pop').hidden = true; }
   else if (t.dataset.acc) setAccent(t.dataset.acc);
+  else if (t.dataset.act === 'signal') { $('#pop').hidden = true; openSignalPath(); }
   else if (t.dataset.act === 'account') { $('#pop').hidden = true; api.ipc.send('cid:open'); }
   else if (t.dataset.act === 'backupExport') { api.preferencesExport(Object.entries(localStorage)).then((ok) => { if (ok) toast('Backup salvo'); }).catch((error) => toast(error.message || 'Não foi possível salvar o backup')); }
   else if (t.dataset.act === 'backupImport') { api.preferencesImport().then((items) => { if (!items) return; for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value); return api.preferencesSave(Object.entries(localStorage)).then(() => location.reload()); }).catch((error) => toast(error.message || 'Não foi possível restaurar o backup')); }
@@ -1082,12 +1138,76 @@ function tierHtml(list) {
 }
 
 function toast(m, keep) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toastT); if (!keep) toastT = setTimeout(() => { t.hidden = true; }, 2200); }
+const signalNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 4 });
+const signalRate = rate => rate >= 1000000
+  ? signalNumber.format(rate / 1e6) + ' MHz' : signalNumber.format(rate / 1000) + ' kHz';
+function signalFormat({ rate, bits, channels }) {
+  return [rate && signalRate(rate), bits && bits + ' bits', channels && (channels === 1 ? '1 canal' : channels + ' canais')].filter(Boolean).join(' · ');
+}
+function signalPathHtml() {
+  const track = cur();
+  const exclusive = window.CobreExclusive;
+  const output = exclusive?.output;
+  const device = output?.device || $('#out').selectedOptions[0]?.textContent || 'Padrão do Windows';
+  const inputRate = convertedAudio ? convertedAudio.rate : track?.sr;
+  const adjustments = [
+    fx.bands.some((band, i) => band + fx.temp * TILT[i] !== 0) && 'Equalizador',
+    fx.hp && 'Corte de graves', fx.lp && 'Corte de agudos',
+    fx.cf !== 'off' && 'Crossfeed', fx.mono && 'Mono', fx.bal && 'Balanço',
+    vz === 'vinyl' && fx.vn.on && 'Simulação de vinil',
+    master.gain.value !== 1 && 'Volume ' + Math.round(master.gain.value * 100) + '%',
+  ].filter(Boolean);
+  const stage = (symbol, heading, detail) => `<li><span class="signal-icon" aria-hidden="true">${icon(symbol)}</span><div><strong>${esc(heading)}</strong><p>${esc(detail)}</p></div></li>`;
+  const stages = [
+    stage('play', track?.title || 'Nenhuma faixa selecionada', track
+      ? [track.codec || track.fmt, track.mqa && 'MQA em áudio base', signalFormat({ rate: track.sr, bits: track.bits, channels: track.channels }), /kbps/i.test(track.spec) && track.spec].filter(Boolean).join(' · ')
+      : 'Selecione uma faixa para ver detalhes da origem.'),
+  ];
+  if (conversion || conversionCanceled || convertedAudio) {
+    stages.push(stage('rep', 'Preparação para reprodução',
+      conversion ? 'Convertendo para FLAC…' : conversionCanceled ? 'Preparação cancelada' :
+        ['FLAC (PCM)', signalFormat(convertedAudio)].filter(Boolean).join(' · ')));
+  }
+  if (inputRate > 0 && inputRate !== ctx.sampleRate && !conversion && !conversionCanceled) {
+    stages.push(stage('rep', 'Conversão de taxa', signalRate(inputRate) + ' → ' + signalRate(ctx.sampleRate)));
+  }
+  stages.push(stage('fx', 'Motor do Cobre', signalRate(ctx.sampleRate) + ' · PCM float 32 bits · estéreo'));
+  if (track && adjustments.length) stages.push(stage('fx', 'Ajustes de áudio', adjustments.join(' · ')));
+  if (output && !output.floating) {
+    stages.push(stage('rep', 'Formato de entrega', 'PCM float 32 bits → PCM inteiro ' + output.bits + ' bits'));
+  }
+  stages.push(stage('out', 'Saída do Windows', output
+    ? 'WASAPI exclusivo · ' + signalRate(output.rate) + ' · ' + output.bits + ' bits PCM' + (output.floating ? ' float' : '')
+    : exclusive?.status?.startsWith('Saída indisponível') ? exclusive.status : 'Saída compartilhada · mixer do sistema'));
+  return `<div class="signal-summary"><span class="signal-device">${output ? 'WASAPI EXCLUSIVO' : exclusive?.status?.startsWith('Saída indisponível') ? 'SAÍDA INDISPONÍVEL' : 'SAÍDA COMPARTILHADA'}</span><b>${esc(device)}</b></div>
+    <ol class="signal-stages">${stages.join('')}</ol>
+    ${output ? '' : '<p class="signal-note">No modo compartilhado, a taxa e a profundidade finais do DAC não são informadas ao Cobre.</p>'}`;
+}
+function openSignalPath() {
+  if (!$('#cfm').hidden) return;
+  let last = signalPathHtml();
+  const previous = document.activeElement;
+  const closing = dlg({ title: 'Caminho do áudio', html: '<div id="signal-path">' + last + '</div>', buttons: [{ label: 'Fechar', v: true }] });
+  $('#cbox [data-b="0"]').focus();
+  const timer = setInterval(() => {
+    const panel = $('#signal-path');
+    if (!panel) return;
+    const current = signalPathHtml();
+    if (current !== last) { panel.innerHTML = current; last = current; }
+  }, 500);
+  void closing.then(() => {
+    clearInterval(timer);
+    if (previous?.isConnected && !previous.closest('[hidden]')) previous.focus();
+    else $('#outb').focus();
+  });
+}
 function dlg(o) {
   return new Promise((res) => {
     const box = $('#cbox');
     box.innerHTML = `<h3>${esc(o.title)}</h3>` + (o.text ? `<p>${esc(o.text)}</p>` : '') +
       (o.input !== undefined ? `<input id="cfi" value="${esc(o.input)}" placeholder="${esc(o.ph || '')}">` : '') + (o.html || '') +
       `<div class="cbtn">${o.buttons.map((b, i) => `<button data-b="${i}" class="${b.danger ? 'danger' : b.v ? 'ok' : ''}">${esc(b.label)}</button>`).join('')}</div>`;
+    box.setAttribute('aria-label', o.title);
     $('#cfm').hidden = false;
     setTimeout(() => $('#cfi')?.focus(), 0);
     const done = (b) => {

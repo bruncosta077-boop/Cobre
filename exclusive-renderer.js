@@ -1,6 +1,6 @@
 'use strict';
 window.CobreExclusive = (() => {
-  let active = false, busy = false, node = null, moduleLoaded = false;
+  let active = false, busy = false, node = null, moduleLoaded = false, output = null;
   let outputs = [], label = localStorage.exclusive === '1' ? 'Exclusivo será ativado ao tocar' : 'Saída compartilhada', failure = '';
   function html() {
     const selected = localStorage.exclusiveDevice || 'default';
@@ -28,6 +28,7 @@ window.CobreExclusive = (() => {
   }
   async function shared() {
     active = false;
+    output = null;
     disconnect();
     await api.ipc.invoke('exclusive:stop');
     await ctx.setSinkId($('#out').value || '');
@@ -62,6 +63,7 @@ window.CobreExclusive = (() => {
       node.onprocessorerror = () => { void configure(false, 'O processamento foi interrompido. A saída compartilhada foi recuperada.'); };
       master.connect(node); node.connect(ctx.destination);
       active = true;
+      output = result.data;
       localStorage.exclusive = '1';
       label = 'WASAPI exclusivo · ' + result.data.rate / 1000 + ' kHz · ' + result.data.bits + ' bit' +
         (result.data.floating ? ' float' : ' PCM');
@@ -94,6 +96,7 @@ window.CobreExclusive = (() => {
   }));
   api.ipc.invoke('exclusive:list').then(result => { if (result.ok) outputs = result.devices; }).catch(() => {});
   function sharedSelected() { if (!active) { label = 'Saída compartilhada'; refreshMenu(); } }
-  return { html, configure, sharedSelected, get active() { return active; }, get status() { return label; } };
+  return { html, configure, sharedSelected, get active() { return active; }, get status() { return label; },
+    get output() { return output; } };
 })();
 

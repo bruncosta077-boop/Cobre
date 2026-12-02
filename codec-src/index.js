@@ -29,19 +29,37 @@ async function unpack(dir) {
   return exe;
 }
 const dsdExtensions = new Set(['.dsd', '.dsf', '.dff']);
-function convert(exe, file, output, dsd) {
+function convert(exe, file, output, dsd, signal, onProgress) {
   // DSD256/512 decode to rates outside the FLAC and playback limits.
   const pcm = dsd ? ['-ar', '176400', '-sample_fmt', 's32', '-bits_per_raw_sample', '24'] : [];
   return new Promise((resolve, reject) => {
-    const child = spawn(exe, ['-nostdin','-v','error','-xerror','-protocol_whitelist','file','-i',file,
+    signal.throwIfAborted();
+    const child = spawn(exe, ['-nostdin','-v','error','-xerror','-stats','-stats_period','0.25','-protocol_whitelist','file','-i',file,
       '-map','0:a:0','-map_metadata','-1','-vn','-sn','-dn','-threads','2','-c:a','flac',
-      ...pcm,'-compression_level','0','-f','flac','-n',output], { windowsHide:true, stdio:'ignore' });
+      ...pcm,'-compression_level','0','-f','flac','-n',output], { windowsHide:true, stdio:['ignore','ignore','pipe'] });
     children.add(child);
-    const timer = setTimeout(() => child.kill(), 10 * 60 * 1000);
-    child.once('error', reject);
+    const kill = () => child.kill();
+    signal.addEventListener('abort', kill, { once: true });
+    const timer = setTimeout(kill, 10 * 60 * 1000);
+    let pending = '', failure;
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', chunk => {
+      pending += chunk;
+      const lines = pending.split(/[\r\n]/);
+      pending = lines.pop();
+      for (const line of lines) {
+        const match = /\btime=(\d+):(\d+):(\d+(?:\.\d+)?)(?:\s|$)/.exec(line);
+        if (match) onProgress(Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]));
+      }
+    });
+    child.once('error', error => { failure = error; });
     child.once('close', code => {
-      clearTimeout(timer); children.delete(child);
-      if (code === 0) resolve(); else reject(Error('Não foi possível decodificar a faixa'));
+      clearTimeout(timer);
+      children.delete(child);
+      signal.removeEventListener('abort', kill);
+      if (signal.aborted) reject(signal.reason);
+      else if (code === 0) resolve();
+      else reject(failure || Error('Não foi possível decodificar a faixa'));
     });
   });
 }
@@ -59,7 +77,23 @@ async function prune(dir, current) {
       await fs.unlink(entry.file).catch(() => {});
   }
 }
-async function compatibleFile(file, dir, signal, codec) {
+function abortable(promise, signal) {
+  if (!signal) return promise;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    const cleanup = () => signal.removeEventListener('abort', abort);
+    promise.then(value => { cleanup(); resolve(value); }, error => { cleanup(); reject(error); });
+    if (signal.aborted) abort();
+  });
+}
+
+function report(progress, seconds) {
+  try { progress?.(seconds); } catch {}
+}
+
+async function compatibleFile(file, dir, signal, codec, progress) {
+  signal?.throwIfAborted();
   const dsd = dsdExtensions.has(path.extname(file).toLowerCase()) || /^DSD\b|^DST\b/i.test(codec || '');
   const stat = await fs.stat(file);
   if (!stat.isFile()) throw Error('Arquivo de áudio indisponível');
@@ -68,26 +102,49 @@ async function compatibleFile(file, dir, signal, codec) {
   if (dsd) cacheKey.push('dsd-pcm24-176400');
   const id = sha(JSON.stringify(cacheKey));
   const out = path.join(dir,id+'.flac');
-  if (await fs.stat(out).then(s => s.size > 0, () => false)) return out;
-  while (!jobs.has(out) && jobs.size >= 2) {
+  while (true) {
+    const cached = await fs.stat(out).then(s => s.size > 0, () => false);
     signal?.throwIfAborted();
-    await Promise.race(jobs.values()).catch(() => {});
-    if (await fs.stat(out).then(s => s.size > 0, () => false)) return out;
+    if (cached) return out;
+    let job = jobs.get(out);
+    if (job?.controller.signal.aborted || (!job && jobs.size >= 2)) {
+      report(progress, null);
+      const pending = job ? [job.work] : [...jobs.values()].map(item => item.work);
+      await abortable(Promise.race(pending).catch(() => {}), signal);
+      continue;
+    }
+    if (!job) {
+      const controller = new AbortController();
+      job = { controller, listeners: new Set(), subscribers: 0, seconds: null };
+      const current = job;
+      current.work = (async () => {
+        const tmp = out + '.' + crypto.randomUUID() + '.part';
+        try {
+          if (!engines.has(dir)) engines.set(dir, unpack(dir).catch(error => { engines.delete(dir); throw error; }));
+          const exe = await abortable(engines.get(dir), controller.signal);
+          await convert(exe, file, tmp, dsd, controller.signal, seconds => {
+            current.seconds = seconds;
+            for (const listener of current.listeners) report(listener, seconds);
+          });
+          controller.signal.throwIfAborted();
+          await fs.rename(tmp, out);
+          await prune(dir, out).catch(() => {});
+          return out;
+        } finally {
+          await fs.rm(tmp, { force: true }).catch(() => {});
+          jobs.delete(out);
+        }
+      })();
+      jobs.set(out, current);
+    }
+    job.subscribers++;
+    if (progress) job.listeners.add(progress);
+    report(progress, job.seconds);
+    try { return await abortable(job.work, signal); }
+    finally {
+      job.listeners.delete(progress);
+      if (--job.subscribers === 0) job.controller.abort();
+    }
   }
-  signal?.throwIfAborted();
-  if (!jobs.has(out)) {
-    const work = (async () => {
-      const tmp = out + '.' + crypto.randomUUID() + '.part';
-      try {
-        if (!engines.has(dir)) engines.set(dir, unpack(dir).catch(error => { engines.delete(dir); throw error; }));
-        await convert(await engines.get(dir), file, tmp, dsd);
-        await fs.rename(tmp,out);
-        await prune(dir,out).catch(() => {});
-        return out;
-      } finally { await fs.rm(tmp,{force:true}).catch(() => {}); }
-    })();
-    jobs.set(out,work.finally(() => jobs.delete(out)));
-  }
-  return jobs.get(out);
 }
 module.exports = { formats, compatibleFile, stop() { for (const child of children) child.kill(); } };

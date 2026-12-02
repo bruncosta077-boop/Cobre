@@ -248,7 +248,7 @@ module.exports = function (X) {
 
   // ---------- acesso remoto (celular e TV pelo navegador)
   const MIME = Object.fromEntries(Object.entries(require('cobre-audio').formats).map(([ext, type]) => ['.' + ext, type]));
-  let srv = null, rt = { m: 0, v: [] }, np = {};
+  let srv = null, rt, np = {};
   let bonjour = null, discoveryService = null, discoveryRetryTimer = null;
   function stopDiscovery() {
     if (discoveryRetryTimer) { clearTimeout(discoveryRetryTimer); discoveryRetryTimer = null; }
@@ -273,7 +273,19 @@ module.exports = function (X) {
   }
   ipcMain.on('npState', (_e, s) => { np = s || {}; });
   const rcache = new Map();
-  const rtracks = () => { try { const st = fs.statSync(LIB()); if (st.mtimeMs !== rt.m) rt = { m: st.mtimeMs, v: JSON.parse(fs.readFileSync(LIB(), 'utf8')).tracks || [] }; } catch {} return rt.v; };
+  const rtracks = () => {
+    let stamp = '';
+    try {
+      const stat = fs.statSync(LIB(), { bigint: true });
+      stamp = [stat.ino, stat.size, stat.mtimeNs].join(':');
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (rt?.stamp !== stamp) {
+      const stored = stamp ? JSON.parse(fs.readFileSync(LIB(), 'utf8')).tracks || [] : [];
+      const tracks = stored.map((t, index) => ({ ...t, id: t.id ?? index }));
+      rt = { stamp, tracks, byId: new Map(tracks.map(t => [t.id, t])), byPath: new Map(tracks.map(t => [t.path, t.id])) };
+    }
+    return rt;
+  };
   async function handle(req, res, token) {
     const u = new URL(req.url, 'http://x'), ck = ((req.headers.cookie || '').match(/ck=([^;]+)/) || [])[1];
     const protectedPath = /^\/v1\/(?:library|now-playing)$/.test(u.pathname) || u.pathname === '/v1/commands' || /^\/v1\/tracks\/\d+\/(?:cover|stream)$/.test(u.pathname);
@@ -290,10 +302,10 @@ module.exports = function (X) {
     } else if ((u.searchParams.get('k') || ck) !== token) { res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Acesso negado. Use o endereço completo mostrado no Cobre.'); }
     const hdr = { 'Set-Cookie': `ck=${token}; Path=/; SameSite=Lax` };
     if (u.pathname === '/') { res.writeHead(200, { ...hdr, 'Content-Type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(path.join(__dirname, 'remote.html'))); }
-    const T = rtracks();
+    const { tracks: T, byId, byPath } = rtracks();
     if (u.pathname === '/v1/library') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      return res.end(JSON.stringify({ tracks: T.map(publicLibraryTrack) }));
+      return res.end(JSON.stringify({ tracks: T.map(t => publicLibraryTrack(t, t.id)) }));
     }
     if (u.pathname === '/v1/now-playing') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -302,7 +314,7 @@ module.exports = function (X) {
         positionSeconds: Number.isFinite(np.pos) ? Math.max(0, np.pos) : 0,
         durationSeconds: Number.isFinite(np.dur) ? Math.max(0, np.dur) : 0,
         volume: Number.isFinite(np.vol) ? Math.max(0, Math.min(100, np.vol)) : 0,
-        trackId: T.findIndex((x) => x.path === np.path) }));
+        trackId: byPath.get(np.path) ?? -1 }));
     }
     if (u.pathname === '/v1/commands') {
       let raw = '';
@@ -318,7 +330,7 @@ module.exports = function (X) {
       const action = command.action;
       let payload;
       if (action === 'toggle' || action === 'next' || action === 'previous') payload = { c: action === 'previous' ? 'prev' : action };
-      else if (action === 'play' && Number.isSafeInteger(command.trackId) && T[command.trackId]) payload = { c: 'play', paths: [T[command.trackId].path], i: 0 };
+      else if (action === 'play' && byId.has(command.trackId)) payload = { c: 'play', paths: [byId.get(command.trackId).path], i: 0 };
       else if (action === 'volume' && Number.isFinite(command.value) && command.value >= 0 && command.value <= 100) payload = { c: 'vol', v: command.value };
       else if (action === 'seek' && Number.isFinite(command.positionSeconds) && command.positionSeconds >= 0 && Number.isFinite(np.dur) && np.dur > 0 && command.positionSeconds <= np.dur) payload = { c: 'seek', v: command.positionSeconds / np.dur * 100 };
       else { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end('{"error":"bad_command"}'); }
@@ -326,16 +338,19 @@ module.exports = function (X) {
       res.writeHead(202, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end('{"accepted":true}');
     }
-    if (u.pathname === '/api/np') { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ...np, id: T.findIndex((x) => x.path === np.path) })); }
+    if (u.pathname === '/api/np') { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ...np, id: byPath.get(np.path) ?? -1 })); }
     if (u.pathname === '/api/cmd') {
       const ids = (u.searchParams.get('ids') || '').split(',').filter(Boolean).map(Number);
-      send('remoteCmd', { c: u.searchParams.get('c'), v: u.searchParams.get('v'), i: +u.searchParams.get('i') || 0, paths: ids.map((n) => T[n] && T[n].path).filter(Boolean) });
+      const selected = +u.searchParams.get('i') || 0;
+      const queue = ids.map(id => byId.get(id)?.path);
+      if (u.searchParams.get('c') === 'play' && !queue[selected]) { res.writeHead(404); return res.end(); }
+      send('remoteCmd', { c: u.searchParams.get('c'), v: u.searchParams.get('v'), i: queue.slice(0, selected).filter(Boolean).length, paths: queue.filter(Boolean) });
       res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{"ok":true}');
     }
-    if (u.pathname === '/api/lib') { res.writeHead(200, { ...hdr, 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify(T.map((t, i) => [i, t.title, t.artist, t.album, t.year, t.genre, Math.round(t.dur || 0), t.no || 0]))); }
+    if (u.pathname === '/api/lib') { res.writeHead(200, { ...hdr, 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify(T.map(t => [t.id, t.title, t.artist, t.album, t.year, t.genre, Math.round(t.dur || 0), t.no || 0]))); }
     const m = u.pathname.match(/^\/(cover|stream)\/(\d+)$/);
     const v1 = u.pathname.match(/^\/v1\/tracks\/(\d+)\/(cover|stream)$/);
-    const kind = m ? m[1] : v1?.[2], trackId = m ? +m[2] : v1 ? +v1[1] : -1, t = T[trackId];
+    const kind = m ? m[1] : v1?.[2], trackId = m ? +m[2] : v1 ? +v1[1] : -1, t = byId.get(trackId);
     if (!t) { res.writeHead(404); return res.end(); }
     if (kind === 'cover') {
       const k = t.artist + '|' + t.album;

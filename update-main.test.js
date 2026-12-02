@@ -54,7 +54,7 @@ test('update manifest allows only the packaged styles and font assets', () => {
 
 test('JavaScript manifest validation and PowerShell extraction use the same allowlist', () => {
   const jsList = [
-    'exclusive-runtime-license.txt','exclusive-output.gz','exclusive-main.js','exclusive-native.js','exclusive-renderer.js','exclusive-worklet.js','account-preload.js','account.html','account-renderer.js','app.asar','byte-range.js','desktop-discovery.js',
+    'exclusive-runtime-license.txt','exclusive-output.gz','exclusive-main.js','exclusive-native.js','exclusive-renderer.js','exclusive-worklet.js','account-preload.js','account.html','account-renderer.js','app.asar','byte-range.js','desktop-library-api.js','track-ids.js','desktop-discovery.js',
     'desktop-pairing-qr.js','host-grant-access.js','mini-renderer.js','cobre-id-client.js','cobre-id-main.js',
     'features-main.js','features.js','icon.ico','icon.png','index.html','layout.js','main.js','mini-preload.js',
     'mini.html','package.json','playback-duration.js','preload.js','remote.html','renderer.js','theme.js',

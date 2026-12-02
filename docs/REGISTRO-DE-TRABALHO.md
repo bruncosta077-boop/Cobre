@@ -86,3 +86,10 @@ Validação final da 3.21.0 — 33 testes passaram, incluindo os pacotes de atua
 - A reanálise roda em lotes fora do caminho síncrono de leitura de pastas. Uma pasta indisponível preserva o catálogo anterior.
 - A letra antiga sai da tela ao trocar de faixa. Consultas online de letras, capas e metadados têm limite de espera.
 - Testes e pendências da revisão em docs/REVISAO-DESKTOP-3.21.2.md.
+
+## 3.22.0 — caminho do áudio, conversão e biblioteca
+
+- A biblioteca do Desktop mantém um registro local de IDs numéricos, compatível com o catálogo dos clientes existentes. Renomeações no mesmo volume preservam o ID quando o sistema reconhece o mesmo arquivo. Uma cópia em outro volume pode receber outro ID.
+- A preparação de áudio compatível mostra progresso, preserva a faixa ao cancelar e compartilha o cache com Mobile e TV.
+- O visor mostra a taxa do motor e, no exclusivo, o formato aceito pelo driver. A saída compartilhada indica o mixer do sistema e mantém a taxa e profundidade finais do DAC como desconhecidas.
+- Ensaios físicos a 44,1 kHz no DAC USB NICEHCK (PCM 24 bits) e no HDMI LG (PCM 16 bits), com volume zerado. O Cobre abriu o dispositivo de forma exclusiva, reproduziu ALAC, avançou para 30 s e liberou a saída.

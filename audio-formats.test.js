@@ -22,6 +22,35 @@ for (const codec of ['alac','aac']) {
   });
 }
 
+test('a canceled listener does not interrupt another consumer of the same conversion', { skip: process.platform !== 'win32' }, async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cobre-cancel-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const source = path.join(__dirname, 'test', 'fixtures', 'alac.m4a');
+  const controller = new AbortController();
+  const pending = compatibleFile(source, dir, controller.signal, 'ALAC', seconds => {
+    if (seconds !== null) controller.abort();
+  });
+  const progress = [];
+  const other = compatibleFile(source, dir, undefined, 'ALAC', seconds => progress.push(seconds));
+  await assert.rejects(pending, { name: 'AbortError' });
+  const output = await other;
+  assert.ok(progress.some(seconds => seconds > 0));
+  assert.ok((await fs.stat(output)).size > 0);
+  assert.ok((await fs.readdir(dir)).every(name => !name.endsWith('.part')));
+});
+
+test('retries after canceling the only caller during conversion', { skip: process.platform !== 'win32' }, async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cobre-retry-conversion-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const source = path.join(__dirname, 'test', 'fixtures', 'alac.m4a');
+  const controller = new AbortController();
+  const pending = compatibleFile(source, dir, controller.signal, 'ALAC', () => controller.abort());
+  await assert.rejects(pending, { name: 'AbortError' });
+  const output = await compatibleFile(source, dir);
+  assert.ok((await fs.stat(output)).size > 0);
+  assert.ok((await fs.readdir(dir)).every(name => !name.endsWith('.part')));
+});
+
 test('converts DSD512 to seekable 24-bit PCM in a supported FLAC rate', { skip: process.platform !== 'win32' }, async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cobre-dsd-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));

@@ -42,6 +42,16 @@ std::string json(const wchar_t* text) {
     }
     return out + "\"";
 }
+std::string deviceName(IMMDevice* device) {
+    Com<IPropertyStore> props;
+    PROPVARIANT name;
+    PropVariantInit(&name);
+    HRESULT status = device->OpenPropertyStore(STGM_READ, props.address());
+    if (SUCCEEDED(status)) status = props->GetValue(PKEY_Device_FriendlyName, &name);
+    std::string result = json(SUCCEEDED(status) && name.vt == VT_LPWSTR && name.pwszVal ? name.pwszVal : L"Saida de audio");
+    PropVariantClear(&name);
+    return result;
+}
 int wmain(int argc, wchar_t** argv) {
     try {
         check(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
@@ -54,16 +64,12 @@ int wmain(int argc, wchar_t** argv) {
             UINT count = 0; check(list->GetCount(&count));
             std::cout << "[";
             for (UINT i = 0; i < count; i++) {
-                Com<IMMDevice> device; Com<IPropertyStore> props;
+                Com<IMMDevice> device;
                 check(list->Item(i, device.address()));
                 LPWSTR id = nullptr; check(device->GetId(&id));
-                check(device->OpenPropertyStore(STGM_READ, props.address()));
-                PROPVARIANT name; PropVariantInit(&name);
-                check(props->GetValue(PKEY_Device_FriendlyName, &name));
                 if (i) std::cout << ",";
-                std::cout << "{\"id\":" << json(id) << ",\"name\":"
-                    << json(name.vt == VT_LPWSTR ? name.pwszVal : L"Saida de audio") << "}";
-                PropVariantClear(&name); CoTaskMemFree(id);
+                std::cout << "{\"id\":" << json(id) << ",\"name\":" << deviceName(device.p) << "}";
+                CoTaskMemFree(id);
             }
             std::cout << "]" << std::endl;
             return 0;
@@ -127,14 +133,15 @@ int wmain(int argc, wchar_t** argv) {
         });
         // The reader may be waiting on stdin when a device is unplugged. Process exit releases it.
         input.detach();
-        std::cout << "{\"ready\":true,\"rate\":" << rate << ",\"bits\":"
-            << format.Format.wBitsPerSample << ",\"floating\":" << (floating ? "true" : "false") << "}" << std::endl;
         DWORD task = 0;
         HANDLE priority = AvSetMmThreadCharacteristicsW(L"Audio", &task);
         BYTE* initial = nullptr;
         check(render->GetBuffer(frames, &initial));
         check(render->ReleaseBuffer(frames, AUDCLNT_BUFFERFLAGS_SILENT));
         check(client->Start());
+        std::cout << "{\"ready\":true,\"rate\":" << rate << ",\"bits\":"
+            << format.Format.wBitsPerSample << ",\"floating\":" << (floating ? "true" : "false")
+            << ",\"device\":" << deviceName(device.p) << "}" << std::endl;
         while (true) {
             UINT32 padding = 0; check(client->GetCurrentPadding(&padding));
             UINT32 available = frames - padding;
