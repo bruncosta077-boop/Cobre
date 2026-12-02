@@ -106,6 +106,8 @@ body{--base:#0b0a09;background:var(--base);grid-template-columns:240px minmax(0,
 .nav-it.on::before{content:"";position:absolute;left:-8px;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--cu)}
 .side-foot{display:flex;flex-direction:column;gap:1px;padding-top:8px;border-top:1px solid var(--line)}
 .side-foot .nav-it{height:36px;font-size:var(--fs-small)}
+#update-available:not([hidden]){color:var(--accent-ink);background:var(--accent-soft)}
+#update-available:hover:not([hidden]){background:var(--hover)}
 #pw:hover{color:var(--danger);background:color-mix(in srgb,var(--danger-fill) 10%,transparent)}
 
 /* ---------------------------------------------------------------- área principal */

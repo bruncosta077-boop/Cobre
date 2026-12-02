@@ -8,6 +8,26 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { extractSafe, validRelative, readStagedManifest, parseLatestDesktopReleaseAtom, parseAssetSha256, assertUpdateTargetWritable, extractorAllowedPaths } = require('./update-main');
 
+test('concurrent update indicator and manual checks reuse one GitHub request', async t => {
+  const calls = new Map();
+  const checkRelease = t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
+    tag_name: 'cobre-desktop-v3.99.0',
+    assets: [{ name: 'Cobre-Update-Full-v3.99.0-x64.zip', size: 1200, digest: 'sha256:' + 'a'.repeat(64) }],
+  })));
+  require('./update-main')({
+    app: { getVersion: () => '3.98.0' },
+    ipcMain: { handle(name, handler) { calls.set(name, handler); } },
+  });
+  const check = calls.get('cobreUpdateCheck');
+  const [automatic, manual] = await Promise.all([check(), check()]);
+  assert.equal(automatic.ok, true);
+  assert.equal(automatic.data.updateAvailable, true);
+  assert.equal(automatic.data.packageAvailable, true);
+  assert.deepEqual(manual, automatic);
+  assert.deepEqual(await check(), automatic);
+  assert.equal(checkRelease.mock.callCount(), 1);
+});
+
 test('fallback release feed selects the latest Desktop tag and converts notes to plain text', () => {
   const feed = `<?xml version="1.0"?><feed>
     <entry><updated>2026-11-22T10:00:00Z</updated><link rel="alternate" href="https://github.com/bruncosta077-boop/Cobre/releases/tag/cobre-desktop-v3.14.0"/><title>Cobre Desktop 3.14</title><content type="html">&lt;h2&gt;Ajustes &amp;amp; melhorias&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;Correção do áudio&lt;/li&gt;&lt;/ul&gt;</content></entry>

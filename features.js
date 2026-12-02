@@ -103,10 +103,8 @@ function syncVideo(t) {
 }
 FXH('video', () => {
   $('#cover').insertAdjacentHTML('afterend', '<video id="cvv" muted loop playsinline hidden></video>');
-  decks.forEach((d) => {
-    d.el.addEventListener('play', () => { if (d.el === audio && !$('#cvv').hidden) $('#cvv').play(); });
-    d.el.addEventListener('pause', () => { if (d.el === audio) $('#cvv').pause(); });
-  });
+  onActiveDeck('play', () => { if (!$('#cvv').hidden) $('#cvv').play(); });
+  onActiveDeck('pause', () => $('#cvv').pause());
   const _sv = setViz;
   setViz = function (m) { _sv(m); syncVideo(); };
 });
@@ -173,7 +171,7 @@ FXH('seek', () => {
     const r = e.currentTarget.getBoundingClientRect(), a = Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) + Math.PI / 2;
     if (audio.duration) audio.currentTime = ((a + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2) * audio.duration;
   };
-  decks.forEach((d) => d.el.addEventListener('timeupdate', () => { if (d.el === audio) { drawSeek(); lfTick(); } }));
+  onActiveDeck('timeupdate', () => { drawSeek(); lfTick(); });
   setSeekStyle(seekStyle);
 });
 
@@ -223,12 +221,16 @@ function drawTubes() {
   c.fillStyle = '#c9c1b8'; c.textAlign = 'center'; c.font = Math.round(s * 0.04) + 'px "Bricolage Grotesque", "Segoe UI", sans-serif';
   c.fillText(TB.on ? (TB.warm < 0.99 ? `Aquecendo… ${Math.ceil((1 - TB.warm) * 10)} s` : 'Válvulas quentes') : TB.warm > 0.02 ? 'Esfriando…' : 'Desligado · clique para ligar', W / 2, H * 0.93);
 }
-FXH('tube', () => {
+function attachTubeFilters() {
   tLo = ctx.createBiquadFilter(); tMid = ctx.createBiquadFilter(); tHi = ctx.createBiquadFilter();
   tLo.type = 'lowshelf'; tLo.frequency.value = 160; tMid.type = 'peaking'; tMid.frequency.value = 450; tMid.Q.value = 0.6; tHi.type = 'highshelf'; tHi.frequency.value = 8500;
-  tLo.gain.value = 0; tMid.gain.value = 0; tHi.gain.value = 0;
   mixIn.connect(tLo); tLo.connect(tMid); tMid.connect(tHi); tHi.connect(split);
   try { mixIn.disconnect(split); } catch { tHi.disconnect(); }
+  applyTubeGains();
+}
+FXH('tube', () => {
+  attachTubeFilters();
+  audioGraphHooks.add(attachTubeFilters);
   setInterval(tubeTick, 100);
   VZ.push('tubes'); VN.tubes = 'Válvulas';
   cv.addEventListener('click', () => { if (vz === 'tubes') setTube(!TB.on); });
@@ -537,18 +539,34 @@ FXH('gear', () => {
     pi(e);
   };
 });
-let updateBusy = false;
-async function updateDlg(prefetchedCheck = null) {
-  if (!prefetchedCheck) toast('Verificando atualizações do Cobre…', true);
-  const check = prefetchedCheck || await api.ipc.invoke('cobreUpdateCheck').catch((e) => ({ok:false,error:String(e.message||e)}));
-  if (!prefetchedCheck) $('#toast').hidden = true;
+let updateBusy = false, updateDialogOpen = false;
+const updateButton = $('#update-available');
+function showUpdateIndicator(check) {
+  if (!check?.ok) return;
+  const details = check.data;
+  updateButton.hidden = !details.updateAvailable && !details.readyToInstall;
+  if (updateButton.hidden) return;
+  updateButton.querySelector('span').textContent = details.readyToInstall ? 'Atualização pronta' : 'Atualização disponível';
+  updateButton.title = (details.readyToInstall ? 'Instalar Cobre ' : 'Ver atualização do Cobre ') + details.version;
+  updateButton.setAttribute('aria-label', updateButton.title);
+}
+async function updateDlg() {
+  if (updateDialogOpen || updateBusy || !$('#cfm').hidden) return;
+  updateDialogOpen = true;
+  try { await showUpdateDialog(); }
+  finally { updateDialogOpen = false; }
+}
+async function showUpdateDialog() {
+  toast('Verificando atualizações do Cobre…', true);
+  const check = await api.ipc.invoke('cobreUpdateCheck').catch((e) => ({ok:false,error:String(e.message||e)}));
+  $('#toast').hidden = true;
+  showUpdateIndicator(check);
   if (!check.ok) return dlg({title:'Atualizar Cobre',text:check.error||'Não consegui verificar agora.',buttons:[{label:'Fechar',v:true}]});
-  localStorage.lastUpdateCheck = String(Date.now());
   const d=check.data;
   if(d.readyToInstall){const go=await dlg({title:`Cobre ${d.version} pronto`,text:'A atualização já foi baixada e verificada.',buttons:[{label:'Depois',v:false},{label:'Instalar e reiniciar',v:true}]});if(go.v){const r=await api.ipc.invoke('cobreUpdateInstall').catch((e)=>({ok:false,error:String(e.message||e)}));if(!r.ok)dlg({title:'Instalação não iniciada',text:r.error,buttons:[{label:'Fechar',v:true}]});}return;}
   if(!d.updateAvailable) return dlg({title:'Cobre atualizado',text:d.current===d.version?`Você está usando a versão mais recente (${d.current}).`:`Não há atualização pública posterior. Esta cópia (${d.current}) está mais nova que a última versão publicada (${d.version}).`,buttons:[{label:'Fechar',v:true}]});
   const notes=esc(d.notes||'Esta versão não publicou notas de atualização.').slice(0,24000);
-  if(!d.supported) return dlg({title:'Atualização não disponível nesta edição',text:'A atualização direta funciona na edição portátil descompactada do Cobre. Baixe e instale a edição atualizada pelo canal de distribuição.',buttons:[{label:'Fechar',v:true}]});
+  if(!d.supported) return dlg({title:'Atualização não disponível nesta edição',text:'Baixe a versão atualizada na página oficial do Cobre no GitHub.',buttons:[{label:'Fechar',v:true}]});
   if(!d.packageAvailable) return dlg({title:`Cobre ${d.version} disponível`,html:`<p>Esta versão foi publicada, mas ainda não tem o pacote de atualização interna.</p><p class="mu">Por enquanto, atualize pelo pacote completo. Quando o ZIP de atualização for anexado à release, o Cobre poderá instalá-lo diretamente aqui.</p><div class="notes">${notes}</div>`,buttons:[{label:'Fechar',v:true}]});
   const sizeLabel=d.size>0?`${(d.size/1048576).toFixed(1)} MB`:'até 80 MB';
   const choice=await dlg({title:`Atualização ${d.version}`,html:`<p>Versão atual: ${d.current} · Download: ${sizeLabel}</p><p class="mu">Notas da versão</p><div class="notes">${notes}</div>`,buttons:[{label:'Agora não',v:false},{label:'Baixar atualização',v:'download'}]});
@@ -557,18 +575,23 @@ async function updateDlg(prefetchedCheck = null) {
   const downloaded=await api.ipc.invoke('cobreUpdateDownload',d.version).catch((e)=>({ok:false,error:String(e.message||e)}));
   updateBusy=false; $('#toast').hidden=true;
   if(!downloaded.ok) return dlg({title:'Não foi possível baixar',text:downloaded.error||'O download falhou.',buttons:[{label:'Fechar',v:true}]});
+  showUpdateIndicator({ ok: true, data: { ...d, readyToInstall: true } });
   const install=await dlg({title:`Cobre ${d.version} pronto`,html:`<p>O pacote foi baixado e verificado. O Cobre vai fechar e reabrir para aplicar a atualização.</p><p class="mu">Notas da versão</p><div class="notes">${notes}</div>`,buttons:[{label:'Depois',v:false},{label:'Instalar e reiniciar',v:true}]});
   if(!install.v) return toast('Atualização baixada; você pode instalar depois em Configurações → Atualizar Cobre');
   const started=await api.ipc.invoke('cobreUpdateInstall').catch((e)=>({ok:false,error:String(e.message||e)}));
   if(!started.ok) dlg({title:'Instalação não iniciada',text:started.error||'Tente novamente.',buttons:[{label:'Fechar',v:true}]});
 }
-setTimeout(async()=>{
-  if (Date.now() - (Number(localStorage.lastUpdateCheck) || 0) < 24 * 60 * 60 * 1000) return;
-  const check = await api.ipc.invoke('cobreUpdateCheck').catch(() => null);
-  if (!check?.ok) return;
-  localStorage.lastUpdateCheck = String(Date.now());
-  if (check.data?.updateAvailable) updateDlg(check);
-}, 12_000);
+let lastIndicatorCheck = 0;
+async function checkUpdateIndicator() {
+  if (updateDialogOpen || updateBusy || document.hidden || Date.now() - lastIndicatorCheck < 10 * 60_000) return;
+  lastIndicatorCheck = Date.now();
+  showUpdateIndicator(await api.ipc.invoke('cobreUpdateCheck').catch(() => null));
+}
+const updateCheckInterval = 6 * 60 * 60 * 1000;
+updateButton.onclick = () => void updateDlg();
+setTimeout(checkUpdateIndicator, 12_000);
+setInterval(checkUpdateIndicator, updateCheckInterval);
+document.addEventListener('visibilitychange', checkUpdateIndicator);
 FXH('updates', () => {
   api.ipc.on('cobreUpdateProgress',(p)=>{if(updateBusy)toast(p.total?`Baixando atualização… ${p.percent}%`:`Baixando atualização… ${(p.received/1048576).toFixed(1)} MB`,true);});
   api.ipc.invoke('cobreUpdateTakeNotice').then((n)=>{

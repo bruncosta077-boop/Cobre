@@ -1,5 +1,13 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.23.0 — taxa automática no DAC e aviso de atualização
+
+- O WASAPI exclusivo acompanha a taxa da faixa quando a saída aceita. Em DSD, acompanha a taxa do PCM preparado pelo Cobre. O menu **Saída de áudio** também permite fixar a taxa do motor.
+- O visor do caminho do áudio mostra a taxa efetiva e sinaliza quando o DAC usa uma taxa alternativa. A reprodução continua se a taxa original for recusada e houver uma taxa compatível.
+- Faixas da mesma taxa reutilizam o motor e a saída. Ao alternar taxas, a transição espera a próxima configuração. Durante a pausa, o envio de PCM fica suspenso quando a simulação de vinil está desligada.
+- A barra lateral indica **Atualização disponível**. O aviso abre as notas e a opção de baixar. Consultas automáticas e manuais próximas reaproveitam o resultado.
+- Teste físico no DAC USB NICEHCK com 44,1, 48, 96, 192 e 384 kHz a 24 bits, passagem automática de faixa e opção de taxa fixa. Para DSD convertido, o driver recusou 176,4 kHz e aceitou 192 kHz como alternativa.
+
 ## 3.22.0 — caminho do áudio, conversão e biblioteca
 
 - O visor **Caminho do áudio** abre pelo selo de formato no player ou pelo menu de saída. Mostra a origem, a preparação em FLAC quando necessária, a conversão de taxa, os ajustes do Cobre e a saída ativa. Em WASAPI exclusivo, mostra o dispositivo e o formato aceito pelo driver.

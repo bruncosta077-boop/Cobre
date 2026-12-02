@@ -37,6 +37,13 @@ test('exclusive PCM transport preserves stereo channel order in bounded packets'
     assert.equal(frames[i], .25);
     assert.equal(frames[i + 1], -.5);
   }
+  processor.port.onmessage({ data: false });
+  for (let i = 0; i < 16; i++) processor.process([[new Float32Array(128)]]);
+  assert.equal(packets.length, 1);
+  processor.port.onmessage({ data: true });
+  for (let i = 0; i < 16; i++) processor.process([[new Float32Array(128)]]);
+  assert.equal(packets.length, 2);
+  assert.ok(new Float32Array(packets[1]).every(value => value === 0));
 });
 
 test('exclusive controls reject IPC from other windows or frames', async () => {
@@ -51,5 +58,53 @@ test('exclusive controls reject IPC from other windows or frames', async () => {
     assert.equal((await handlers.get(name)({ sender: {}, senderFrame: { url: 'cobre://app/index.html' } })).ok, false);
     assert.equal((await handlers.get(name)({ sender: owner, senderFrame: { url: 'https://example.com' } })).ok, false);
   }
+});
+
+test('exclusive switches its engine only when the device accepts a different rate', async () => {
+  const openings = [], contextRates = [];
+  const createContext = rate => ({
+    sampleRate: rate, sinkId: '', destination: {},
+    async setSinkId(id) { this.sinkId = id; }, audioWorklet: { async addModule() {} },
+  });
+  const sandbox = {
+    window: {}, localStorage: { exclusive: '1' }, ctx: createContext(44100), sharedSampleRate: 44100,
+    document: { addEventListener() {} }, navigator: { mediaDevices: { addEventListener() {} } },
+    $: selector => selector === '#wasapi-enabled' ? null : { selectedOptions: [] },
+    signalRate: String, toast: assert.fail, decks: [], deckHooks: new Set(), vz: 'cover',
+    master: { connect() {}, disconnect() {} },
+    replaceAudioContext(rate) {
+      if (sandbox.ctx.sampleRate !== rate) { contextRates.push(rate); sandbox.ctx = createContext(rate); }
+    },
+    AudioWorkletNode: class {
+      constructor() { this.port = { close() {}, postMessage() {} }; }
+      connect() {}
+      disconnect() {}
+    },
+    api: { ipc: {
+      on() {},
+      async invoke(name, args) {
+        if (name !== 'exclusive:start') return { ok: true, devices: [] };
+        openings.push(args.rate);
+        return args.rate === 12345 ? { ok: false, code: 'unsupported_rate' } :
+          { ok: true, data: { rate: args.rate, bits: 24 } };
+      },
+    } },
+  };
+  vm.runInNewContext(fs.readFileSync(require.resolve('./exclusive-renderer'), 'utf8'), sandbox);
+  const exclusive = sandbox.window.CobreExclusive;
+  const active = () => true;
+  await exclusive.prepare(44100, active);
+  assert.equal(exclusive.needs(44100), false);
+  await exclusive.prepare(96000, active);
+  assert.equal(exclusive.needs(96000), false);
+  await exclusive.prepare(12345, active);
+  assert.equal(exclusive.output.rate, 96000);
+  assert.equal(exclusive.usingFallback, true);
+  assert.equal(exclusive.needs(12345), false);
+  exclusive.showRate(96000);
+  assert.equal(exclusive.usingFallback, false);
+  await exclusive.prepare(48000, () => false);
+  assert.deepEqual(contextRates, [96000]);
+  assert.deepEqual(openings, [44100, 96000, 12345, 96000]);
 });
 

@@ -29,40 +29,53 @@ try { fx = { ...DEF, ...JSON.parse(localStorage.fx || '{}') }; } catch { fx = { 
 if (!Array.isArray(fx.bands) || fx.bands.length !== 10) fx.bands = Array(10).fill(0);
 fx.vn = { ...DEF.vn, ...(fx.vn || {}) };
 
+function createAudioContext(rate, silent = false) {
+  return new AudioContext({ latencyHint: 'playback', ...(rate ? { sampleRate: rate } : {}),
+    ...(silent ? { sinkId: { type: 'none' } } : {}) });
+}
 let ctx;
-try { ctx = new AudioContext({ latencyHint: 'playback', ...(fx.rate ? { sampleRate: +fx.rate } : {}) }); } catch { ctx = new AudioContext({ latencyHint: 'playback' }); }
+try { ctx = createAudioContext(+fx.rate); } catch { ctx = createAudioContext(); }
+const sharedSampleRate = ctx.sampleRate;
 const G = () => ctx.createGain();
-const bus = G(), pgain = G(), stereoG = G(), monoG = G(), mixIn = G(), dL = G(), dR = G(), cLR = G(), cRL = G(), outL = G(), outR = G(), master = G();
-const eq = FREQ.map((f) => { const b = ctx.createBiquadFilter(); b.type = 'peaking'; b.frequency.value = f; b.Q.value = 1.1; return b; });
-const hp = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter();
-hp.type = 'highpass'; lp.type = 'lowpass';
-[bus, pgain, ...eq, hp, lp].reduce((a, b) => a.connect(b));
-monoG.channelCount = 1; monoG.channelCountMode = 'explicit';
-lp.connect(stereoG); lp.connect(monoG); stereoG.connect(mixIn); monoG.connect(mixIn);
-const split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2);
-const xl = ctx.createBiquadFilter(), xr = ctx.createBiquadFilter(), dlyL = ctx.createDelay(0.01), dlyR = ctx.createDelay(0.01);
-[xl, xr].forEach((f) => { f.type = 'lowpass'; f.frequency.value = 700; });
-dlyL.delayTime.value = dlyR.delayTime.value = 0.0003;
-mixIn.connect(split);
-split.connect(dL, 0); dL.connect(outL);
-split.connect(dR, 1); dR.connect(outR);
-split.connect(xl, 1); xl.connect(dlyL); dlyL.connect(cRL); cRL.connect(outL);
-split.connect(xr, 0); xr.connect(dlyR); dlyR.connect(cLR); cLR.connect(outR);
-outL.connect(merge, 0, 0); outR.connect(merge, 0, 1);
-const dryG = G(), wetG = G();
-merge.connect(dryG); dryG.connect(master); master.connect(ctx.destination);
-const anS = ctx.createAnalyser(), anL = ctx.createAnalyser(), anR = ctx.createAnalyser(), sp2 = ctx.createChannelSplitter(2);
-anS.fftSize = 2048; anS.smoothingTimeConstant = 0.78; anL.fftSize = anR.fftSize = 1024;
-merge.connect(anS); merge.connect(sp2); sp2.connect(anL, 0); sp2.connect(anR, 1);
-const vHP = ctx.createBiquadFilter(), vLP = ctx.createBiquadFilter(), vPk = ctx.createBiquadFilter(), vSh = ctx.createWaveShaper(), vDly = ctx.createDelay(0.05);
-vHP.type = 'highpass'; vLP.type = 'lowpass'; vPk.type = 'peaking'; vPk.frequency.value = 1600; vPk.Q.value = 0.8; vSh.oversample = '2x'; vDly.delayTime.value = 0.006;
-merge.connect(vHP); vHP.connect(vLP); vLP.connect(vPk); vPk.connect(vSh); vSh.connect(vDly); vDly.connect(wetG); wetG.connect(master);
-wetG.gain.value = 0;
-const wowO = ctx.createOscillator(), wowG = G(), fluO = ctx.createOscillator(), fluG = G();
-wowO.connect(wowG); wowG.connect(vDly.delayTime); fluO.frequency.value = 7.1; fluO.connect(fluG); fluG.connect(vDly.delayTime);
-wowO.start(); fluO.start();
-const nz = { bus: G(), dust: G(), scr: G(), hiss: G(), rum: G(), hum: G(), srcs: null, rpm: 0 };
-[nz.dust, nz.scr, nz.hiss, nz.rum, nz.hum].forEach((n) => n.connect(nz.bus)); nz.bus.gain.value = 0; nz.bus.connect(master);
+const audioGraphHooks = new Set();
+const deckHooks = new Set();
+
+function createAudioGraph(ctx) {
+  const G = () => ctx.createGain();
+  const bus = G(), pgain = G(), stereoG = G(), monoG = G(), mixIn = G(), dL = G(), dR = G(), cLR = G(), cRL = G(), outL = G(), outR = G(), master = G();
+  const eq = FREQ.map((f) => { const b = ctx.createBiquadFilter(); b.type = 'peaking'; b.frequency.value = f; b.Q.value = 1.1; return b; });
+  const hp = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter();
+  hp.type = 'highpass'; lp.type = 'lowpass';
+  [bus, pgain, ...eq, hp, lp].reduce((a, b) => a.connect(b));
+  monoG.channelCount = 1; monoG.channelCountMode = 'explicit';
+  lp.connect(stereoG); lp.connect(monoG); stereoG.connect(mixIn); monoG.connect(mixIn);
+  const split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2);
+  const xl = ctx.createBiquadFilter(), xr = ctx.createBiquadFilter(), dlyL = ctx.createDelay(0.01), dlyR = ctx.createDelay(0.01);
+  [xl, xr].forEach((f) => { f.type = 'lowpass'; f.frequency.value = 700; });
+  dlyL.delayTime.value = dlyR.delayTime.value = 0.0003;
+  mixIn.connect(split);
+  split.connect(dL, 0); dL.connect(outL);
+  split.connect(dR, 1); dR.connect(outR);
+  split.connect(xl, 1); xl.connect(dlyL); dlyL.connect(cRL); cRL.connect(outL);
+  split.connect(xr, 0); xr.connect(dlyR); dlyR.connect(cLR); cLR.connect(outR);
+  outL.connect(merge, 0, 0); outR.connect(merge, 0, 1);
+  const dryG = G(), wetG = G();
+  merge.connect(dryG); dryG.connect(master); master.connect(ctx.destination);
+  const anS = ctx.createAnalyser(), anL = ctx.createAnalyser(), anR = ctx.createAnalyser(), sp2 = ctx.createChannelSplitter(2);
+  anS.fftSize = 2048; anS.smoothingTimeConstant = 0.78; anL.fftSize = anR.fftSize = 1024;
+  merge.connect(anS); merge.connect(sp2); sp2.connect(anL, 0); sp2.connect(anR, 1);
+  const vHP = ctx.createBiquadFilter(), vLP = ctx.createBiquadFilter(), vPk = ctx.createBiquadFilter(), vSh = ctx.createWaveShaper(), vDly = ctx.createDelay(0.05);
+  vHP.type = 'highpass'; vLP.type = 'lowpass'; vPk.type = 'peaking'; vPk.frequency.value = 1600; vPk.Q.value = 0.8; vSh.oversample = '2x'; vDly.delayTime.value = 0.006;
+  merge.connect(vHP); vHP.connect(vLP); vLP.connect(vPk); vPk.connect(vSh); vSh.connect(vDly); vDly.connect(wetG); wetG.connect(master);
+  wetG.gain.value = 0;
+  const wowO = ctx.createOscillator(), wowG = G(), fluO = ctx.createOscillator(), fluG = G();
+  wowO.connect(wowG); wowG.connect(vDly.delayTime); fluO.frequency.value = 7.1; fluO.connect(fluG); fluG.connect(vDly.delayTime);
+  wowO.start(); fluO.start();
+  const nz = { bus: G(), dust: G(), scr: G(), hiss: G(), rum: G(), hum: G(), srcs: null, rpm: 0 };
+  [nz.dust, nz.scr, nz.hiss, nz.rum, nz.hum].forEach((n) => n.connect(nz.bus)); nz.bus.gain.value = 0; nz.bus.connect(master);
+  return { bus, pgain, stereoG, monoG, mixIn, split, dL, dR, cLR, cRL, outL, outR, master, eq, hp, lp, dryG, wetG, anS, anL, anR, vHP, vLP, vPk, vSh, vDly, wowO, wowG, fluG, nz };
+}
+let { bus, pgain, stereoG, monoG, mixIn, split, dL, dR, cLR, cRL, outL, outR, master, eq, hp, lp, dryG, wetG, anS, anL, anR, vHP, vLP, vPk, vSh, vDly, wowO, wowG, fluG, nz } = createAudioGraph(ctx);
 const satCurve = (k) => {
   const kk = Math.min(1, k / 2.5);
   return Float32Array.from({ length: 1024 }, (_, i) => { const x = i / 512 - 1; return (x * (1 - kk) + kk * (1.5 * x - 0.5 * x * x * x)) / (1 + 0.5 * kk); });
@@ -110,7 +123,7 @@ function applyVinyl() {
   nz.dust.gain.value = vn.dust * 0.9; nz.scr.gain.value = vn.scratch * 0.8; nz.hiss.gain.value = vn.hiss * 0.03; nz.rum.gain.value = vn.rumble * 3; nz.hum.gain.value = vn.hum * 0.01;
   nz.bus.gain.setTargetAtTime(audio.paused ? 0 : vn.level, t, 0.05);
 }
-function applyCrackle() { applyVinyl(); }
+function applyCrackle() { applyVinyl(); window.CobreExclusive?.refreshTransport(); }
 
 function applyFx() {
   const g = fx.bands.map((b, i) => b + fx.temp * TILT[i]);
@@ -127,14 +140,46 @@ const fxSave = () => { localStorage.fx = JSON.stringify(fx); applyFx(); applyCra
 applyFx();
 
 const mkDeck = () => { const el = new Audio(); el.preload = 'auto'; const g = G(); ctx.createMediaElementSource(el).connect(g); g.connect(bus); return { el, g }; };
-const decks = [mkDeck(), mkDeck()];
+let decks = [mkDeck(), mkDeck()];
 let act = 0, audio = decks[0].el, nxt = null, swapTimer = null;
+function replaceAudioContext(rate) {
+  if (ctx.sampleRate === rate) return;
+  const replacement = createAudioContext(rate, true);
+  const previous = ctx, oldDecks = decks;
+  const source = audio.getAttribute('src'), position = audio.currentTime;
+  const volume = master.gain.value;
+  const graph = createAudioGraph(replacement);
+  clearTimeout(swapTimer); swapTimer = null; nxt = null;
+  ctx = replacement;
+  ({ bus, pgain, stereoG, monoG, mixIn, split, dL, dR, cLR, cRL, outL, outR, master, eq, hp, lp, dryG, wetG,
+    anS, anL, anR, vHP, vLP, vPk, vSh, vDly, wowO, wowG, fluG, nz } = graph);
+  master.gain.value = volume;
+  decks = [mkDeck(), mkDeck()]; act = 0; audio = decks[0].el;
+  decks.forEach(({ el }) => deckHooks.forEach(bind => bind(el)));
+  oldDecks.forEach(({ el }) => { el.pause(); el.removeAttribute('src'); el.load(); });
+  void previous.close().catch(() => {});
+  if (source) { audio.src = source; audio.currentTime = position; }
+  applyFx(); applyCrackle();
+  audioGraphHooks.forEach(bind => bind());
+}
 const failedTracks = new Set();
 const trX = () => fx.tr === 'gapless' ? 0 : (+fx.tr || 0);
 
 const nativeFormats = new Set(['MP3','MP2','FLAC','WAV','OGG','OGA','M4A','M4B','AAC','OPUS','MQA']);
 const needsConversion = t => !nativeFormats.has(t.fmt.toUpperCase()) || /alac|apple lossless|ac-?3|dts/i.test(t.codec || '');
+const isDsdTrack = t => /^DSD\b|^DST\b/i.test(t.codec || '') || /^(DSD|DSF|DFF)$/i.test(t.fmt);
+const trackPcmRate = (track, prepared) => prepared?.rate || (track && (isDsdTrack(track) ? 176400 : track.sr)) || 0;
 let conversionId = 0, conversion = null, convertedAudio = null, conversionCanceled = false;
+let playbackGeneration = 0, outputPending = false;
+function cancelPlaybackRequest() { playbackGeneration++; outputPending = false; }
+function pauseForOutputChange() {
+  const shouldResume = !audio.paused || outputPending;
+  const track = cur();
+  cancelPlaybackRequest();
+  const generation = playbackGeneration;
+  audio.pause();
+  return () => { if (shouldResume && generation === playbackGeneration && track === cur()) requestPlay(audio); };
+}
 function clearConversion(cancel = false) {
   if (cancel && conversion) api.ipc.send('audio:cancel', conversion.id);
   conversion = null;
@@ -177,12 +222,32 @@ async function prepareTrack(track) {
   }
   clearConversion();
   convertedAudio = result;
-  deck.src = result.url;
-  requestPlay(deck);
+  audio.src = result.url;
+  requestPlay(audio);
 }
-function requestPlay(el) {
+function playPrepared(el) {
+  void ctx.resume().catch(() => {});
   el.play().catch(error => { if (error.name !== 'AbortError' && !el.error) toast('Não foi possível iniciar a reprodução.'); });
 }
+function requestPlay(el) {
+  cancelPlaybackRequest();
+  const exclusive = window.CobreExclusive;
+  const rate = trackPcmRate(cur(), convertedAudio);
+  if (!exclusive?.needs(rate)) { exclusive?.showRate(rate); playPrepared(el); return; }
+  const generation = playbackGeneration;
+  outputPending = true;
+  const current = () => generation === playbackGeneration;
+  void exclusive.prepare(rate, current).then(() => {
+    if (!current()) return;
+    outputPending = false;
+    playPrepared(audio);
+  }).catch(() => {
+    if (!current()) return;
+    outputPending = false;
+    toast('Não foi possível configurar a saída de áudio.');
+  });
+}
+const canOverlap = track => !window.CobreExclusive?.needs(trackPcmRate(track));
 function swap(d, X) {
   const old = decks[act], now = ctx.currentTime, dur = Math.max(X, 0.03);
   act = decks.indexOf(d); audio = d.el;
@@ -196,7 +261,7 @@ function swap(d, X) {
 
 function advance() {
   swapTimer = null;
-  if (!nxt || nxt.t !== q[pos + 1]) return;
+  if (!nxt || nxt.t !== q[pos + 1] || !canOverlap(nxt.t)) return;
   const p = nxt; nxt = null; pos++;
   go(cur(), p.d, trX());
 }
@@ -204,7 +269,7 @@ function advance() {
 function schedule() {
   countPlay();
   const nx = q[pos + 1], rem = playbackDuration() - audio.currentTime;
-  if (fx.tr === 'off' || audio.seeking || !nx || !Number.isFinite(rem) || playbackDuration() <= 0) return;
+  if (fx.tr === 'off' || audio.seeking || outputPending || !nx || !canOverlap(nx) || !Number.isFinite(rem) || playbackDuration() <= 0) return;
   if (rem < 15 && (!nxt || nxt.t !== nx)) {
     const d = decks[1 - act];
     d.el.src = needsConversion(nx) ? nx.url + '?compat=1' : nx.url;
@@ -365,12 +430,13 @@ function mark() {
 
 function go(t, d, X) {
   clearTimeout(swapTimer); swapTimer = null; counted = false;
+  cancelPlaybackRequest();
   clearConversion(true); convertedAudio = null; conversionCanceled = false;
   seeking = false;
   if (d) {
-    swap(d, X);
-    if (needsConversion(t)) convertedAudio = /^DSD\b|^DST\b/i.test(t.codec || '') || /^(DSD|DSF|DFF)$/i.test(t.fmt)
+    if (needsConversion(t)) convertedAudio = isDsdTrack(t)
       ? { rate: 176400, bits: 24, channels: t.channels } : {};
+    swap(d, X);
   }
   else {
     nxt = null;
@@ -447,6 +513,7 @@ function prev() {
 
 function toggle() {
   if (!cur()) { if (view.length) start(view[0]); return; }
+  if (outputPending) { cancelPlaybackRequest(); return; }
   if (conversion) { stopConversion(); return; }
   if (conversionCanceled) { void prepareTrack(cur()); return; }
   if (audio.paused) requestPlay(audio); else audio.pause();
@@ -501,40 +568,48 @@ async function devices() {
   const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput');
   $('#out').innerHTML = all.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Saída ' + (i + 1))}</option>`).join('');
   if (localStorage.dev && all.some((d) => d.deviceId === localStorage.dev)) $('#out').value = localStorage.dev;
-  if (!window.CobreExclusive?.active) { try { await ctx.setSinkId($('#out').value); } catch {} }
+  if (!window.CobreExclusive?.routing) { try { await ctx.setSinkId($('#out').value); } catch {} }
   $('#outb').title = window.CobreExclusive?.active ? window.CobreExclusive.status : 'Saída: ' + ($('#out').selectedOptions[0]?.textContent || 'padrão');
 }
 
-audio.onplay = () => { applyCrackle(); $('#play').innerHTML = icon('pause'); $('#play').setAttribute('aria-label', 'Pausar'); };
-audio.onpause = () => { clearTimeout(swapTimer); swapTimer = null; applyCrackle(); $('#play').innerHTML = icon('play'); $('#play').setAttribute('aria-label', 'Tocar'); };
-audio.onended = () => next(true);
-audio.onerror = handlePlaybackError;
+const playState = playing => { applyCrackle(); $('#play').innerHTML = icon(playing ? 'pause' : 'play'); $('#play').setAttribute('aria-label', playing ? 'Pausar' : 'Tocar'); };
 const refreshDuration = () => { $('#tot').textContent = fmt(playbackDuration()) || '0:00'; };
-audio.onloadedmetadata = refreshDuration;
-audio.ondurationchange = refreshDuration;
-audio.ontimeupdate = () => {
+function updateTrackPosition() {
   $('#cur').textContent = fmt(audio.currentTime) || '0:00';
   const duration = playbackDuration();
   $('#tot').textContent = fmt(duration) || '0:00';
   if (!seeking && duration) { $('#seek').value = audio.currentTime / duration * 1000; fill($('#seek')); }
   syncLyrics();
   schedule();
-};
-
-['onplay', 'onpause', 'onended', 'onerror', 'onloadedmetadata', 'ondurationchange', 'ontimeupdate'].forEach((k) => {
-  const f = audio[k];
-  decks.forEach((d) => { d.el[k] = () => { if (d.el === audio) f(); }; });
-});
-decks.forEach(({ el }) => el.addEventListener('seeking', () => {
-  if (el === audio) { clearTimeout(swapTimer); swapTimer = null; }
-}));
+}
+function onActiveDeck(event, listener) {
+  const bind = el => el.addEventListener(event, () => { if (el === audio) listener(); });
+  deckHooks.add(bind);
+  decks.forEach(({ el }) => bind(el));
+}
+const cancelSwap = () => { clearTimeout(swapTimer); swapTimer = null; };
+onActiveDeck('play', () => playState(true));
+onActiveDeck('pause', () => { cancelSwap(); playState(false); });
+onActiveDeck('ended', () => next(true));
+onActiveDeck('error', handlePlaybackError);
+onActiveDeck('loadedmetadata', refreshDuration);
+onActiveDeck('durationchange', refreshDuration);
+onActiveDeck('timeupdate', updateTrackPosition);
+onActiveDeck('seeking', cancelSwap);
 $('#seek').onpointercancel = () => { seeking = false; };
 $('#seek').onblur = () => { seeking = false; };
 $('#seek').oninput = () => { seeking = true; fill($('#seek')); };
 $('#seek').onchange = () => { const duration = playbackDuration(); if (duration) audio.currentTime = $('#seek').value / 1000 * duration; seeking = false; };
 $('#vol').oninput = (e) => { master.gain.value = e.target.value / 100; localStorage.vol = e.target.value; fill(e.target); };
 api.ipc.on('miniVolume', (value) => { $('#vol').value = value; master.gain.value = value / 100; localStorage.vol = value; fill($('#vol')); });
-$('#out').onchange = async (e) => { if (window.CobreExclusive?.active) await window.CobreExclusive.configure(false); try { await ctx.setSinkId(e.target.value); localStorage.dev = e.target.value; window.CobreExclusive?.sharedSelected(); } catch {} };
+$('#out').onchange = async (e) => {
+  const output = window.CobreExclusive;
+  if (output?.routing || output?.enabled) {
+    if (await output.configure(false)) localStorage.dev = e.target.value;
+    return;
+  }
+  try { await ctx.setSinkId(e.target.value); localStorage.dev = e.target.value; output?.sharedSelected(); } catch {}
+};
 const pickFolder = async () => { const d = await api.pick(); if (d) load(d); };
 $('#pick').onclick = (e) => openPop(e.currentTarget, folderHtml());
 $('#q').oninput = render;
@@ -1142,7 +1217,7 @@ const signalNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 4 }
 const signalRate = rate => rate >= 1000000
   ? signalNumber.format(rate / 1e6) + ' MHz' : signalNumber.format(rate / 1000) + ' kHz';
 function signalFormat({ rate, bits, channels }) {
-  return [rate && signalRate(rate), bits && bits + ' bits', channels && (channels === 1 ? '1 canal' : channels + ' canais')].filter(Boolean).join(' · ');
+  return [rate && signalRate(rate), bits && (bits === 1 ? '1 bit' : bits + ' bits'), channels && (channels === 1 ? '1 canal' : channels + ' canais')].filter(Boolean).join(' · ');
 }
 function signalPathHtml() {
   const track = cur();
@@ -1177,7 +1252,8 @@ function signalPathHtml() {
     stages.push(stage('rep', 'Formato de entrega', 'PCM float 32 bits → PCM inteiro ' + output.bits + ' bits'));
   }
   stages.push(stage('out', 'Saída do Windows', output
-    ? 'WASAPI exclusivo · ' + signalRate(output.rate) + ' · ' + output.bits + ' bits PCM' + (output.floating ? ' float' : '')
+    ? 'WASAPI exclusivo · ' + signalRate(output.rate) + ' · ' + output.bits + ' bits PCM' + (output.floating ? ' float' : '') +
+      (exclusive.usingFallback ? ' · taxa alternativa do dispositivo' : exclusive.automatic ? ' · acompanha a faixa' : ' · taxa fixa')
     : exclusive?.status?.startsWith('Saída indisponível') ? exclusive.status : 'Saída compartilhada · mixer do sistema'));
   return `<div class="signal-summary"><span class="signal-device">${output ? 'WASAPI EXCLUSIVO' : exclusive?.status?.startsWith('Saída indisponível') ? 'SAÍDA INDISPONÍVEL' : 'SAÍDA COMPARTILHADA'}</span><b>${esc(device)}</b></div>
     <ol class="signal-stages">${stages.join('')}</ol>

@@ -93,3 +93,11 @@ Validação final da 3.21.0 — 33 testes passaram, incluindo os pacotes de atua
 - A preparação de áudio compatível mostra progresso, preserva a faixa ao cancelar e compartilha o cache com Mobile e TV.
 - O visor mostra a taxa do motor e, no exclusivo, o formato aceito pelo driver. A saída compartilhada indica o mixer do sistema e mantém a taxa e profundidade finais do DAC como desconhecidas.
 - Ensaios físicos a 44,1 kHz no DAC USB NICEHCK (PCM 24 bits) e no HDMI LG (PCM 16 bits), com volume zerado. O Cobre abriu o dispositivo de forma exclusiva, reproduziu ALAC, avançou para 30 s e liberou a saída.
+
+## 3.23.0 — taxa automática no DAC e aviso de atualização
+
+- WASAPI exclusivo negocia a taxa de cada faixa com o driver. O motor Web Audio acompanha a taxa aceita e mantém volume, equalização e efeitos. Faixas da mesma taxa mantêm o mesmo motor e a mesma sessão do driver.
+- Há opção de taxa fixa no menu de saída. Uma taxa recusada usa uma alternativa compatível e aparece no visor. Transições entre taxas diferentes podem ter uma pausa curta.
+- Em pausa, o processamento deixa de despachar PCM quando a simulação de vinil está desligada.
+- A barra lateral mostra se uma atualização está disponível ou pronta para instalar. A verificação em segundo plano usa a mesma fonte da ação manual e reaproveita consultas recentes.
+- Ensaios no DAC USB NICEHCK com volume zerado confirmaram PCM a 44,1, 48, 96, 192 e 384 kHz em 24 bits, avanço automático, reutilização da taxa, pausa, taxa fixa e retorno ao modo compartilhado. O driver recusou 12,345 kHz e 176,4 kHz. O Cobre reproduziu a amostra de DSD128 convertida em PCM usando 192 kHz como alternativa.

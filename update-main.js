@@ -96,9 +96,16 @@ module.exports = function initUpdater({ app, ipcMain, getWin }) {
     return { current, version, updateAvailable: available, packageAvailable: supportsPatch && validAsset, supported: supportsPatch, packageName: asset ? asset.name : '', size: asset ? asset.size : 0, notes: safeNotes(j.body), publishedAt: j.published_at || '', asset: asset && { url: asset.browser_download_url, size: asset.size, digest } };
   }
 
+  let latest, checking;
   ipcMain.handle('cobreUpdateCheck', async () => {
-    try { const info=await releaseInfo(); if(ready) return {ok:true,data:{...info,readyToInstall:true,version:ready.version,notes:ready.notes}}; return { ok: true, data: info }; }
-    catch (e) { return { ok: false, error: e.message || 'Não consegui consultar atualizações.' }; }
+    if (ready) return { ok: true, data: { readyToInstall: true, version: ready.version, notes: ready.notes } };
+    if (latest && latest.expires > Date.now()) return { ok: true, data: latest.data };
+    checking ||= releaseInfo().then(data => {
+      latest = { data, expires: Date.now() + 60_000 };
+      return { ok: true, data };
+    }).catch(error => ({ ok: false, error: error.message || 'Não consegui consultar atualizações.' }))
+      .finally(() => { checking = null; });
+    return checking;
   });
 
   ipcMain.handle('cobreUpdateDownload', async (_e, requestedVersion) => {

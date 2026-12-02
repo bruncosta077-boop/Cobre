@@ -2,7 +2,7 @@
 
 O processo separado recebe PCM estéreo do AudioWorklet do Cobre. Ele usa AUDCLNT_SHAREMODE_EXCLUSIVE, consulta o formato aceito na taxa do motor e reserva somente o dispositivo escolhido. O navegador muda para o destino silencioso enquanto essa saída está ativa.
 
-O modo mantém o volume e os efeitos do aplicativo. A taxa é a do AudioContext, configurável no painel de áudio. DSD preparado pelo decodificador continua em PCM.
+O modo mantém o volume e os efeitos do aplicativo. Por padrão, o Cobre abre o AudioContext e o WASAPI na taxa da faixa. Se o driver recusar essa taxa, o Cobre tenta uma taxa alternativa e informa a conversão. A opção de taxa fixa usa a taxa do motor configurada no painel de áudio. Para DSD, o motor segue a taxa do PCM preparado pelo decodificador.
 
 Para reproduzir o binário Windows x64, use w64devkit 2.11.0 no PATH.
 

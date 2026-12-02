@@ -97,7 +97,12 @@ module.exports = function setupExclusive({ app, ipcMain, getWin }) {
           clearTimeout(timeout);
           const message = 'O Windows não liberou a saída exclusiva. Confira o dispositivo, a taxa e a permissão de modo exclusivo no Windows.' +
             (diagnostics.trim() ? ' (' + diagnostics.trim() + ')' : '');
-          if (!settled) { settled = true; reject(Error(message)); }
+          if (!settled) {
+            settled = true;
+            const error = Error(message);
+            if (/Formato exclusivo indisponivel nesta taxa|0x88890008\b/i.test(diagnostics)) error.code = 'unsupported_rate';
+            reject(error);
+          }
           else if (child === proc) getWin()?.webContents.send('exclusive:error', message);
           if (child === proc) child = null;
         };
@@ -115,7 +120,7 @@ module.exports = function setupExclusive({ app, ipcMain, getWin }) {
       });
       if (currentEpoch !== epoch || child !== proc) throw Error('Configuração cancelada.');
       return { ok: true, data: info };
-    } catch (error) { await stop(); return { ok: false, error: error.message }; }
+    } catch (error) { await stop(); return { ok: false, error: error.message, code: error.code }; }
     finally { busy = false; }
   });
   ipcMain.on('exclusive:pcm', (event, input) => {
