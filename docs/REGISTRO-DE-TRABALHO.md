@@ -72,3 +72,9 @@
 - Fontes do helper e instruções de compilação em native-src. Avisos de runtime distribuídos com o app.
 
 Validação final da 3.21.0 — 33 testes passaram, incluindo os pacotes de atualização. Teste com o app.asar montado confirmou exclusividade, reprodução ALAC, avanço e liberação em saída virtual do Windows. A dependência tar do empacotador foi atualizada para 8.0.5 após auditoria.
+
+## 3.21.1 — saída exclusiva e disponibilidade do dispositivo
+
+- Inclui o WASAPI exclusivo da 3.21.0.
+- Se outro aplicativo também impedir a reabertura compartilhada, o painel indica saída indisponível e permite escolher outro dispositivo.
+- Escolher uma saída compartilhada atualiza o estado exibido pelo painel.

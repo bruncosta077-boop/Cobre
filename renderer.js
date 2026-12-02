@@ -466,7 +466,7 @@ $('#seek').oninput = () => { seeking = true; fill($('#seek')); };
 $('#seek').onchange = () => { const duration = playbackDuration(); if (duration) audio.currentTime = $('#seek').value / 1000 * duration; seeking = false; };
 $('#vol').oninput = (e) => { master.gain.value = e.target.value / 100; localStorage.vol = e.target.value; fill(e.target); };
 api.ipc.on('miniVolume', (value) => { $('#vol').value = value; master.gain.value = value / 100; localStorage.vol = value; fill($('#vol')); });
-$('#out').onchange = async (e) => { if (window.CobreExclusive?.active) await window.CobreExclusive.configure(false); try { await ctx.setSinkId(e.target.value); localStorage.dev = e.target.value; } catch {} };
+$('#out').onchange = async (e) => { if (window.CobreExclusive?.active) await window.CobreExclusive.configure(false); try { await ctx.setSinkId(e.target.value); localStorage.dev = e.target.value; window.CobreExclusive?.sharedSelected(); } catch {} };
 const pickFolder = async () => { const d = await api.pick(); if (d) load(d); };
 $('#pick').onclick = (e) => openPop(e.currentTarget, folderHtml());
 $('#q').oninput = render;

@@ -67,9 +67,10 @@ window.CobreExclusive = (() => {
         (result.data.floating ? ' float' : ' PCM');
       return true;
     } catch (error) {
-      await shared().catch(() => {});
+      let restored = true;
+      try { await shared(); } catch { restored = false; }
       localStorage.exclusive = '0';
-      label = 'Saída compartilhada';
+      label = restored ? 'Saída compartilhada' : 'Saída indisponível · selecione outro dispositivo';
       toast(error.message || 'O dispositivo não aceitou o modo exclusivo.');
       return false;
     } finally { busy = false; refreshMenu(); }
@@ -92,6 +93,7 @@ window.CobreExclusive = (() => {
     if (localStorage.exclusive === '1' && !active && !busy) void configure(true);
   }));
   api.ipc.invoke('exclusive:list').then(result => { if (result.ok) outputs = result.devices; }).catch(() => {});
-  return { html, configure, get active() { return active; }, get status() { return label; } };
+  function sharedSelected() { if (!active) { label = 'Saída compartilhada'; refreshMenu(); } }
+  return { html, configure, sharedSelected, get active() { return active; }, get status() { return label; } };
 })();
 

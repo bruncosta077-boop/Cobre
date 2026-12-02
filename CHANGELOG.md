@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.21.1 — saída exclusiva e disponibilidade do dispositivo
+
+- Inclui o WASAPI exclusivo da 3.21.0.
+- Se outro aplicativo também impedir a reabertura compartilhada, o painel indica saída indisponível e permite escolher outro dispositivo.
+- Escolher uma saída compartilhada atualiza o estado exibido pelo painel.
+
 ## 3.21.0 — saída WASAPI exclusiva no Windows
 
 - Saída de áudio oferece WASAPI exclusivo com seleção do dispositivo. O estado mostra taxa, bits e formato aceitos pelo driver.
