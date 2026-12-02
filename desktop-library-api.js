@@ -1,5 +1,21 @@
 'use strict';
 
+const crypto = require('node:crypto');
+const path = require('node:path');
+
+const discFolderPattern = /^(?:cd|disc|disk|disco|volume)[ _.-]*0*(\d{1,3})$/i;
+
+function discNumberFromFolder(folder) {
+  return Number(discFolderPattern.exec(path.basename(folder))?.[1]) || 0;
+}
+
+function albumEditionId(file, scanRoot) {
+  const folder = path.dirname(file);
+  const relative = path.relative(scanRoot, folder);
+  const albumFolder = relative && discNumberFromFolder(folder) ? path.dirname(folder) : folder;
+  return crypto.createHash('sha256').update(albumFolder.toLowerCase()).digest('hex');
+}
+
 function finitePositive(value, ceiling) {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? Math.min(Math.round(number), ceiling) : 0;
@@ -18,6 +34,10 @@ function publicLibraryTrack(track, id) {
     year: finitePositive(track.year, 9999),
     genre: String(track.genre || '').slice(0, 128),
     durationSeconds: finitePositive(track.dur, 7 * 24 * 60 * 60),
+    albumArtist: String(track.albumArtist || track.artist || '').slice(0, 512),
+    discNumber: finitePositive(track.disc, 9999),
+    ...(typeof track.albumEditionId === 'string' && /^[0-9a-f]{64}$/.test(track.albumEditionId)
+      ? { albumEditionId: track.albumEditionId } : {}),
     trackNumber: finitePositive(track.no, 9999),
     format,
     codec: String(track.codec || format).replace(/[\r\n\0]/g, '').slice(0, 64),
@@ -30,4 +50,4 @@ function publicLibraryTrack(track, id) {
   };
 }
 
-module.exports = { publicLibraryTrack };
+module.exports = { albumEditionId, discNumberFromFolder, publicLibraryTrack };

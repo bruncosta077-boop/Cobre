@@ -229,15 +229,19 @@ async function walk(directory) {
   return files;
 }
 
-async function readTrack(p) {
+const { albumEditionId, discNumberFromFolder } = require('./desktop-library-api');
+
+async function readTrack(p, libraryRoot) {
   const base = path.basename(p, path.extname(p));
-  const t = { path: p, url: mediaUrl(p), title: base, artist: '', album: '', no: 0, dur: 0, fmt: path.extname(p).slice(1).toUpperCase(), codec: path.extname(p).slice(1).toUpperCase(), hi: false, spec: '', year: 0, genre: '', sr: 0, bits: 0, channels: 0, hr: false, v: 3 };
+  const t = { path: p, url: mediaUrl(p), title: base, artist: '', album: '', albumArtist: '', no: 0, disc: 0, dur: 0, fmt: path.extname(p).slice(1).toUpperCase(), codec: path.extname(p).slice(1).toUpperCase(), hi: false, spec: '', year: 0, genre: '', sr: 0, bits: 0, channels: 0, hr: false, v: 4 };
   try {
     const m = await mm.parseFile(p, { skipCovers: true });
     t.title = m.common.title || base;
     t.artist = m.common.artist || '';
     t.album = m.common.album || '';
+    t.albumArtist = m.common.albumartist || t.artist;
     t.no = m.common.track?.no || 0;
+    t.disc = m.common.disk?.no || 0;
     t.dur = m.format.duration || 0;
     t.year = m.common.originalyear || m.common.year || 0;
     t.genre = (m.common.genre || [])[0] || '';
@@ -259,6 +263,8 @@ async function readTrack(p) {
       ? [f.bitsPerSample && f.bitsPerSample + ' bit', f.sampleRate && (f.sampleRate / 1000) + ' kHz'].filter(Boolean).join(' · ')
       : (f.bitrate ? Math.round(f.bitrate / 1000) + ' kbps' : '');
   } catch {}
+  t.disc ||= discNumberFromFolder(path.dirname(p));
+  t.albumEditionId = albumEditionId(p, libraryRoot);
   return t;
 }
 
@@ -306,7 +312,7 @@ ipcMain.handle('scan', async (_e, dir) => {
       const needsM4aCodec = path.extname(f).toLowerCase() === '.m4a' && !o?.codec;
       const needsFormatRefresh = o?.mqa === undefined && /\.(flac|mqa|dsf|dff|dsd|wv|wav|alac|m4[ab])$/i.test(f);
       const mtime = Number(st.mtimeNs) / 1e6, size = Number(st.size), identity = fileKey(st);
-      if (o && o.v === 3 && !needsM4aCodec && !needsFormatRefresh && o.channels !== undefined && Math.abs(o.mtime - mtime) < 0.001 && o.size === size) {
+      if (o && o.v === 4 && !needsM4aCodec && !needsFormatRefresh && o.channels !== undefined && Math.abs(o.mtime - mtime) < 0.001 && o.size === size) {
         out.push(o.identity === identity ? o : { ...o, identity });
       } else todo.push([f, { mtime, size, identity }]);
     }
@@ -314,7 +320,7 @@ ipcMain.handle('scan', async (_e, dir) => {
   const changed = !cached || todo.length > 0 || out.length !== old.size ||
     out.some(t => t !== old.get(t.path) || !Number.isInteger(t.id));
   for (let i = 0; i < todo.length; i += 25) {
-    out.push(...await Promise.all(todo.slice(i, i + 25).map(async ([f, stat]) => ({ ...(await readTrack(f)), ...stat }))));
+    out.push(...await Promise.all(todo.slice(i, i + 25).map(async ([f, stat]) => ({ ...(await readTrack(f, dir)), ...stat }))));
   }
   if (scan !== activeLibraryScan) return { tracks: [], changed: false };
   const visible = sortT(out.filter(t => !hid.has(t.path)));

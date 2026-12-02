@@ -2,7 +2,7 @@
 const FXH = (name, fn) => { try { fn(); } catch (e) { console.error('Cobre: recurso falhou:', name, e); } };
 const n2 = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\(\[].*?[\)\]]/g, '').replace(/[^a-z0-9]/g, '');
 const localDate = () => new Date().toLocaleDateString('sv-SE');
-const albumOfTrack = (t) => albums().find((g) => g.artist === t.artist && g.album === t.album);
+const albumOfTrack = (t) => albums().find((g) => g.key === albumGroupKey(t));
 let ghostOn = localStorage.ghost === '1', picksMap = {}, discItems = [], ghostItems = [], disc = null, seekStyle = localStorage.seekst || 'line';
 const discog = new Map(), wavePk = new Map();
 let lfOn = false, lfStart = 0, lfDone = false, miniOpen = false, discAng = 0, discRun = false, lastD = 0;
@@ -805,7 +805,7 @@ FXH('vu2', () => { setVu2(localStorage.vu2 === '1'); $('#t-q').textContent = 'Fi
 renderQueue = function () {
   const t = cur(), el = $('#queue');
   if (!t) { el.innerHTML = '<p class="empty">A fila está vazia. Toque uma música na biblioteca.</p>'; return; }
-  const al = albums().find((g) => g.artist === t.artist && g.album === t.album);
+  const al = albumOfTrack(t);
   const info = [t.album, al && al.year, al && al.genre, al && al.tracks.length + ' faixas', al && al.dur ? fmtLong(al.dur) : ''].filter(Boolean).join(' · ');
   const rest = q.slice(pos + 1, pos + 301);
   recs = recommend(t);

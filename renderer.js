@@ -308,6 +308,14 @@ let revs = {}, rvTimer, rvOpen = false;
 let VERSION = '3.17.1';
 api.version().then((version) => { if (/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(version)) VERSION = version; }).catch(() => {});
 const rk = (g) => g.artist + '|' + g.album;
+const albumGroupKey = (track) => JSON.stringify([
+  (track.albumArtist || track.artist || '').trim().toLowerCase(),
+  (track.album || '').trim().toLowerCase(),
+  track.albumEditionId || '',
+]);
+const compareAlbumTracks = (a, b) => (a.disc || 1) - (b.disc || 1) ||
+  (a.no || Number.MAX_SAFE_INTEGER) - (b.no || Number.MAX_SAFE_INTEGER) || a.title.localeCompare(b.title);
+const albumNumber = (track, index) => track.disc > 1 && track.no ? `${track.disc}.${track.no}` : track.no || index + 1;
 const saveRevs = () => api.revSave(revs);
 const starsHtml = (n) => [1, 2, 3, 4, 5].map((i) => `<span data-s="${i}" class="${i <= n ? 'on' : ''}">★</span>`).join('');
 
@@ -356,7 +364,7 @@ async function load(dir) {
 function render() {
   if (!scope.artist) rank = false;
   const s = $('#q').value.toLowerCase(), gen = (t) => t.genre || 'Sem gênero';
-  const src = lib.filter((t) => (t.title + ' ' + t.artist + ' ' + t.album).toLowerCase().includes(s) && (!scope.artist || t.artist === scope.artist) && (!scope.genre || gen(t) === scope.genre));
+  const src = lib.filter((t) => (t.title + ' ' + t.artist + ' ' + (t.albumArtist || '') + ' ' + t.album).toLowerCase().includes(s) && (!scope.artist || t.artist === scope.artist) && (!scope.genre || gen(t) === scope.genre));
   const flat = mode === 'tracks' || mode === 'topTracks' || scope.album || scope.pl;
   const lvl = mode === 'artists' && !scope.artist ? 'artist' : mode === 'genres' && !scope.genre ? 'genre' : '';
   const topM = mode === 'topAlbums' || mode === 'topTracks', st = $('#status');
@@ -371,7 +379,7 @@ function render() {
     } else view = a ? a.tracks : scope.pl ? plTracks(scope.pl) : src;
     const rv = a ? revs[rk(a)] || {} : {};
     const head = a ? `<div class="ah"><div class="cv" id="ahc"></div><div><h2>${esc(a.album || 'Sem álbum')}</h2><p>${esc(a.artist)}${a.year ? ' · ' + a.year : ''} · ${a.tracks.length} faixas${a.dur ? ' · ' + fmtLong(a.dur) : ''}${a.genre ? ' · ' + esc(a.genre) : ''}</p><div class="stars" title="Clique para dar estrelas">${starsHtml(rv.stars || 0)}<button class="ibtn${rv.text ? ' on' : ''}" data-rvt title="Minha review" aria-label="Minha review"><svg><use href="#i-note"/></svg></button><button class="ibtn" data-rv title="Review da web" aria-label="Review da web"><svg><use href="#i-globe"/></svg></button>${rolled ? '<button class="ibtn" data-roll title="Sortear outro álbum" aria-label="Sortear outro álbum"><svg><use href="#i-dice"/></svg></button>' : ''}</div><div class="acts"><button class="playb" data-play title="Tocar álbum" aria-label="Tocar álbum"><svg><use href="#i-play"/></svg></button></div></div></div><div class="rv" id="rvbox"${rvOpen ? '' : ' hidden'}><textarea id="rvt" placeholder="Escreva o que você achou deste álbum…">${esc(rv.text || '')}</textarea><p class="sv"><span id="rvs"></span> <button class="web" data-rvx>Fechar</button></p></div>` : plHead(scope.pl, view);
-    $('#list').innerHTML = head + (view.length ? view.map((t, i) => row(t, `data-i="${i}"`, a ? t.no || i + 1 : i + 1, '', cnt ? cnt.get(t.path) + '×' : '')).join('') : (scope.pl ? '<p class="empty">Playlist vazia. Clique com o botão direito numa música e escolha “Adicionar à playlist”.</p>' : '<p class="empty">Ainda não há reproduções neste mês.</p>'));
+    $('#list').innerHTML = head + (view.length ? view.map((t, i) => row(t, `data-i="${i}"`, a ? albumNumber(t, i) : i + 1, '', cnt ? cnt.get(t.path) + '×' : '')).join('') : (scope.pl ? '<p class="empty">Playlist vazia. Clique com o botão direito numa música e escolha “Adicionar à playlist”.</p>' : '<p class="empty">Ainda não há reproduções neste mês.</p>'));
     if (a) bg($('#ahc'), a.tracks[0]); else if (scope.pl && view[0]) bg($('#plc'), view[0]);
   } else {
     view = src;
@@ -382,8 +390,12 @@ function render() {
     else {
       g = groupAlbums(src, false);
       if (mode === 'topAlbums') {
-        const c = new Map(); monthPlays().forEach((p) => c.set(p.a + '|' + p.al, (c.get(p.a + '|' + p.al) || 0) + 1));
-        g = g.filter((x) => c.has(rk(x))).map((x) => { x.plays = c.get(rk(x)); return x; }).sort((x, y) => y.plays - x.plays);
+        const counts = new Map();
+        for (const play of monthPlays()) counts.set(play.p, (counts.get(play.p) || 0) + 1);
+        g = g.map((album) => {
+          album.plays = album.tracks.reduce((total, track) => total + (counts.get(track.path) || 0), 0);
+          return album;
+        }).filter((album) => album.plays).sort((a, b) => b.plays - a.plays);
       } else g.sort(SORT[scope.artist && sortKey === 'artist' ? 'year' : sortKey]);
     }
     gs = g;
@@ -866,13 +878,14 @@ const SORT = {
 function groupAlbums(list, byArtist) {
   const m = new Map();
   for (const t of list) {
-    const k = byArtist ? t.artist : t.artist + '|' + t.album;
+    const k = byArtist ? t.artist : albumGroupKey(t);
     let g = m.get(k);
-    if (!g) m.set(k, g = { artist: t.artist, album: byArtist ? '' : t.album, tracks: [], dur: 0, year: 0, genre: '', plays: 0 });
+    if (!g) m.set(k, g = { artist: byArtist ? t.artist : (t.albumArtist || t.artist), album: byArtist ? '' : t.album, key: k, tracks: [], dur: 0, year: 0, genre: '', plays: 0 });
     g.tracks.push(t); g.dur += t.dur || 0;
     if (t.year && (!g.year || t.year < g.year)) g.year = t.year;
     if (!g.genre && t.genre) g.genre = t.genre;
   }
+  if (!byArtist) for (const item of m.values()) item.tracks.sort(compareAlbumTracks);
   return [...m.values()];
 }
 function groupGenres(src) {
@@ -880,7 +893,7 @@ function groupGenres(src) {
   for (const t of src) {
     const k = t.genre || 'Sem gênero';
     if (!m.has(k)) m.set(k, { genre: k, artist: '', album: '', tracks: [], als: new Set() });
-    const g = m.get(k); g.tracks.push(t); g.als.add(t.artist + '|' + t.album);
+    const g = m.get(k); g.tracks.push(t); g.als.add(albumGroupKey(t));
   }
   return [...m.values()].map((g) => { g.nAlb = g.als.size; return g; }).sort((a, b) => b.nAlb - a.nAlb);
 }
@@ -888,7 +901,7 @@ const albums = () => (albCache.lib === lib ? albCache.v : (albCache = { lib, v: 
 const monthPlays = () => { const d = new Date(), s = new Date(d.getFullYear(), d.getMonth(), 1).getTime(); return plays.filter((p) => p.t >= s); };
 
 function recommend(t) {
-  const me = albums().find((g) => g.artist === t.artist && g.album === t.album), out = [];
+  const me = albums().find((g) => g.key === albumGroupKey(t)), out = [];
   for (const g of albums()) {
     if (g === me) continue;
     let s = 0, why = '';
@@ -907,7 +920,7 @@ let recs = [];
 function renderQueue() {
   const t = cur(), el = $('#queue');
   if (!t) { el.innerHTML = '<p class="empty">A fila está vazia. Toque uma música na biblioteca.</p>'; return; }
-  const al = albums().find((g) => g.artist === t.artist && g.album === t.album);
+  const al = albums().find((g) => g.key === albumGroupKey(t));
   const info = [t.album, al?.year, al?.genre, al && al.tracks.length + ' faixas', al?.dur ? fmtLong(al.dur) : ''].filter(Boolean).join(' · ');
   const rest = q.slice(pos + 1);
   recs = recommend(t);

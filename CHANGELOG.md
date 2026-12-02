@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.25.0 — biblioteca por edição e disco
+
+- A biblioteca agrupa coletâneas pelo artista do álbum e ordena faixas pelo disco e número. O Desktop aproveita pastas como CD 2 quando a faixa está sem a tag de disco.
+- Edições em pastas diferentes ficam separadas. O Mobile e a TV recebem esses dados pelo catálogo existente, preservando os IDs das faixas e sem compartilhar os caminhos dos arquivos.
+- A lista de álbuns mais ouvidos conta as reproduções por faixa da edição.
+
 ## 3.24.0 — Cobre Connect no Desktop
 
 - **Conexões** reúne celular e TV da mesma Conta Cobre e mostra o que está tocando em cada aparelho.
