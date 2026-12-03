@@ -568,7 +568,7 @@ function renderRecordBrowser(albums) {
   const at = (position) => albums[wrap(position)];
   grid.classList.add('records-view');
   grid.innerHTML = '<div class="record-browser">' +
-    '<div class="record-viewport" tabindex="0" role="region" aria-label="Discos. Use as setas para navegar e Enter para abrir o álbum."><div class="record-track"></div></div>' +
+    '<div class="record-viewport" tabindex="0" role="region" aria-label="Discos. Arraste para navegar ou use as setas. Enter abre o álbum."><div class="record-track"></div></div>' +
     '<div class="record-caption"><button type="button" class="ibtn record-prev" title="Disco anterior" aria-label="Disco anterior">' + icon('chev') + '</button>' +
     '<div class="record-meta" aria-live="polite"><b></b><span></span><small></small></div>' +
     '<button type="button" class="ibtn record-next" title="Próximo disco" aria-label="Próximo disco">' + icon('chev') + '</button></div></div>';
@@ -577,7 +577,7 @@ function renderRecordBrowser(albums) {
   const title = grid.querySelector('.record-meta b'), artist = grid.querySelector('.record-meta span'), count = grid.querySelector('.record-meta small');
   const slots = new Map();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  let animation, drag, wheel, blockClick = 0;
+  let animation, drag, wheel, blockClick = 0, edgeFrame = 0;
 
   function draw() {
     const start = bounded(index - 3), end = bounded(index + 3);
@@ -678,10 +678,36 @@ function renderRecordBrowser(albums) {
     const album = at(Number(card.dataset.record)), x = event.clientX, y = event.clientY;
     showCtx(x, y, menuFor(album.tracks, { x, y, album: true, cover: album }));
   });
+  function drawDrag(gesture) {
+    gesture.offset = scrub(gesture.distance + gesture.extra + (index - gesture.index) * gesture.step, gesture.step);
+  }
+
+  function scrollEdge(now) {
+    edgeFrame = 0;
+    const gesture = drag;
+    if (!gesture?.edge || !viewport.isConnected) return;
+    if (!loops && ((gesture.edge < 0 && index === albums.length - 1) || (gesture.edge > 0 && index === 0))) return;
+    const first = (gesture.edgeSince ||= now);
+    const elapsed = Math.min(.035, (now - (gesture.lastFrame || now)) / 1000);
+    gesture.lastFrame = now;
+    // A short delay lets a normal swipe go past the edge without accelerating.
+    const ramp = Math.max(0, Math.min(1, (now - first - 145) / 320));
+    if (ramp > 0) {
+      gesture.extra += gesture.edge * ramp * gesture.step * 7 * elapsed;
+      drawDrag(gesture);
+    }
+    edgeFrame = requestAnimationFrame(scrollEdge);
+  }
+
   viewport.addEventListener('pointerdown', event => {
     if (event.button !== 0 || !event.isPrimary) return;
     finishWheel();
-    drag = { id: event.pointerId, x: event.clientX, index, step: slots.get(index).offsetWidth, offset: 0, active: false };
+    const bounds = viewport.getBoundingClientRect();
+    drag = {
+      id: event.pointerId, x: event.clientX, index, step: slots.get(index).offsetWidth,
+      left: bounds.left, right: bounds.right, zone: Math.min(116, bounds.width * .18),
+      distance: 0, extra: 0, offset: 0, active: false, edge: 0, edgeSince: 0, lastFrame: 0,
+    };
   });
   viewport.addEventListener('pointermove', event => {
     if (drag?.id !== event.pointerId || !event.buttons) return;
@@ -694,17 +720,28 @@ function renderRecordBrowser(albums) {
       viewport.setPointerCapture(event.pointerId);
       viewport.focus({ preventScroll: true });
     }
-    drag.offset = scrub(distance + (index - drag.index) * drag.step, drag.step);
+    drag.distance = distance;
+    drawDrag(drag);
+    const edgeDistance = distance < 0 ? drag.left + drag.zone - event.clientX : event.clientX - (drag.right - drag.zone);
+    const strength = Math.max(0, Math.min(1, edgeDistance / drag.zone));
+    const edge = Math.sign(distance) * strength ** 2;
+    if (Math.sign(edge) !== Math.sign(drag.edge)) {
+      drag.edgeSince = 0;
+      drag.lastFrame = 0;
+    }
+    drag.edge = edge;
+    if (edge && !edgeFrame) edgeFrame = requestAnimationFrame(scrollEdge);
   });
   function finishDrag(event) {
     if (drag?.id !== event.pointerId) return;
-    const { active, offset, index: start } = drag;
+    const { active, offset } = drag;
     drag = null;
+    cancelAnimationFrame(edgeFrame);
+    edgeFrame = 0;
     if (!active) return;
     viewport.classList.remove('scrubbing');
     blockClick = performance.now() + 260;
-    const next = event.type === 'pointerup' && index === start && Math.abs(offset) > 35 ? index - Math.sign(offset) : index;
-    move(next, offset);
+    move(index, offset);
   }
   viewport.addEventListener('pointerup', finishDrag);
   viewport.addEventListener('pointercancel', finishDrag);

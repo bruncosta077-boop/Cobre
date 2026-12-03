@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.35.2 — Arraste livre no carrossel
+
+- Os discos acompanham o mouse durante o arraste. Segurar perto das bordas acelera aos poucos a passagem por vários álbuns.
+- Ao soltar, o carrossel se alinha ao disco mais próximo.
+
 ## 3.35.1 — Abertura dos discos
 
 - Arraste continuamente por vários discos, com volta do fim ao começo nas coleções maiores. O carrossel mantém até sete capas próximas prontas para navegar.
