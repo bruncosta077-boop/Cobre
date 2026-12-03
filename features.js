@@ -1091,6 +1091,223 @@ function startDesktopConnectReceiver() {
 }
 FXH('connect-handoff', startDesktopConnectReceiver);
 
+FXH('shared-collection', () => {
+  let binding = null, stored = { snapshot: {}, outbox: [] }, status = '', syncing = false;
+  let tab = 'recent', editor = null, query = '';
+  let indexedLibrary, libraryTracksById = new Map();
+  const storageKey = () => 'cobre-collection:' + binding.key;
+  const trackId = (track) => Number.isInteger(track?.id) && track.id >= 0 ? track.id : null;
+  const getTrack = (id) => {
+    if (indexedLibrary !== lib) {
+      indexedLibrary = lib;
+      libraryTracksById = new Map(lib.map((track) => [track.id, track]));
+    }
+    return libraryTracksById.get(id);
+  };
+  const persist = () => {
+    try { localStorage.setItem(storageKey(), JSON.stringify(stored)); }
+    catch { status = 'O armazenamento local da coleção está cheio.'; }
+  };
+  const action = (label, verb, id = '') =>
+    `<button class="lnk" data-collection="${verb}" data-item="${esc(String(id))}">${esc(label)}</button>`;
+  const visible = () => {
+    const rows = new Map((stored.snapshot.entries || []).map((row) => [row.kind + ':' + row.id, row]));
+    for (const change of stored.outbox) {
+      const key = change.kind + ':' + change.id;
+      if (change.value === false || change.value === null) rows.delete(key);
+      else rows.set(key, { ...change, version: change.base });
+    }
+    return [...rows.values()];
+  };
+  const pending = (kind, id) => stored.outbox.some((op) => op.kind === kind && op.id === id);
+  function enqueue(kind, id, base, value) {
+    if (!binding || pending(kind, id) || stored.outbox.length >= 100) {
+      status = 'Aguarde as alterações pendentes da coleção.';
+      return false;
+    }
+    stored.outbox.push({ kind, id, base, value, op: crypto.randomUUID() });
+    status = 'Alteração salva neste computador.';
+    persist();
+    void sync();
+    return true;
+  }
+  function play(ids, index = 0, positionMs = 0) {
+    const byId = new Map(lib.map((track) => [track.id, track]));
+    const items = ids.map((id) => byId.get(id));
+    if (!items[index]) { status = 'A faixa está indisponível na biblioteca.'; redraw(); return; }
+    q = items.filter(Boolean);
+    pos = items.slice(0, index).filter(Boolean).length;
+    shuffle = false;
+    failedTracks.clear();
+    go(q[pos], undefined, undefined, { positionMs, playing: true });
+    $('#cfm')?._done?.();
+  }
+  function listing() {
+    const rows = visible();
+    const playlistRows = rows.filter((row) => row.kind === 'playlist');
+    if (editor?.adding) {
+      return lib.filter((track) => trackId(track) !== null && [track.title, track.artist].some((value) =>
+        String(value || '').toLowerCase().includes(query.toLowerCase()))).slice(0, 50).map((track) =>
+        `<p>${action('Adicionar', 'append', track.id)} ${esc(track.title)} · ${esc(track.artist)}</p>`).join('');
+    }
+    if (editor) return editor.ids.map((id, i) => `<p>${i + 1}. ${esc(getTrack(id)?.title || 'Faixa indisponível')}
+      ${i > 0 ? action('Subir', 'up', i) : ''} ${i < editor.ids.length - 1 ? action('Descer', 'down', i) : ''}
+      ${action('Remover', 'remove', i)}</p>`).join('');
+    if (tab === 'lists') {
+      const local = pls.filter((playlist) => !playlist.smart && !playlist.builtin);
+      return action('Nova playlist', 'new') + playlistRows.map((row) =>
+        `<p><b>${esc(row.value.name)}</b> · ${row.value.trackIds.length} faixas
+        ${row.value.trackIds.length ? action('Tocar', 'play-list', row.id) : ''}
+        ${!pending('playlist', row.id) ? action('Editar', 'edit', row.id) : ''}</p>`).join('') +
+        (local.length ? '<h4>Copiar playlists deste computador</h4>' + local.map((row) =>
+          `<p>${esc(row.name)} ${action('Copiar', 'copy', row.id)}</p>`).join('') : '');
+    }
+    if (tab === 'favorites') {
+      const favorite = new Set(rows.map((row) => row.kind + ':' + row.id));
+      const filter = (value) => String(value || '').toLowerCase().includes(query.toLowerCase());
+      const albumRows = new Map();
+      for (const track of lib) if (track.albumEditionId && !albumRows.has(track.albumEditionId) &&
+        (query ? filter(track.album) || filter(track.albumArtist || track.artist) : favorite.has('album:' + track.albumEditionId))) {
+        albumRows.set(track.albumEditionId, track);
+      }
+      const list = lib.filter((track) => trackId(track) !== null && (query ? filter(track.title) || filter(track.artist) :
+        favorite.has('track:' + track.id))).slice(0, query ? 50 : Infinity);
+      return [...albumRows.values()].slice(0, query ? 20 : Infinity).map((track) =>
+        `<p>${action(favorite.has('album:' + track.albumEditionId) ? '★ Remover' : '☆ Favoritar', 'favorite-album', track.albumEditionId)}
+        ${esc(track.album)} · ${esc(track.albumArtist || track.artist)}</p>`).join('') + list.map((track) =>
+        `<p>${action(favorite.has('track:' + track.id) ? '★ Remover' : '☆ Favoritar', 'favorite-track', track.id)}
+        ${esc(track.title)} · ${esc(track.artist)}</p>`).join('');
+    }
+    const checkpoint = stored.snapshot.playback;
+    const resume = checkpoint && getTrack(checkpoint.trackIds[checkpoint.index]);
+    const history = stored.snapshot.recent || [];
+    return (resume ? `<p>${action('Continuar ouvindo', 'resume')} ${esc(resume.title)}</p>` : '') +
+      '<h4>Ouvidos recentemente</h4>' + history.map(({ trackId: id }) => {
+        const t = getTrack(id);
+        return t ? `<p>${action('Tocar', 'track', id)} ${esc(t.title)} · ${esc(t.artist)}</p>` : '';
+      }).join('');
+  }
+  function redraw(all = false) {
+    const panel = $('#collection-panel');
+    if (!panel) return;
+    if (all || !$('#collection-results')) {
+      panel.innerHTML = '<p id="collection-status"></p>' + (binding ?
+        editor ? `<label for="collection-name">Nome da playlist</label><input id="collection-name" maxlength="120" value="${esc(editor.name)}">
+          <p>${action(editor.adding ? 'Ver ordem' : 'Adicionar faixas', 'add-mode')} ${action('Salvar', 'save')}
+          ${editor.id ? action('Excluir', 'delete') : ''} ${action('Cancelar', 'cancel')}</p>`
+          : `<p>${action('Biblioteca', 'tab', 'recent')} ${action('Favoritos', 'tab', 'favorites')} ${action('Playlists', 'tab', 'lists')}</p>` :
+        '<p>Entre na Conta Cobre para abrir sua coleção.</p>') +
+        (binding && (editor?.adding || (!editor && tab === 'favorites')) ?
+          `<input id="collection-search" placeholder="Buscar na biblioteca" aria-label="Buscar na biblioteca" value="${esc(query)}">` : '') +
+        '<div id="collection-results" style="max-height:45vh;overflow:auto"></div>';
+    }
+    $('#collection-status').textContent = status;
+    if (binding) $('#collection-results').innerHTML = listing();
+  }
+  function edit(row, asCopy = false) {
+    editor = { id: asCopy ? null : row?.id, version: row?.version || 0, name: row?.value.name || '',
+      ids: [...(row?.value.trackIds || [])], adding: false };
+    query = '';
+  }
+  async function sync(report = null) {
+    if (syncing) return;
+    syncing = true;
+    try {
+      const current = await api.ipc.invoke('cid:collection-scope');
+      if (current?.key !== binding?.key) {
+        binding = current;
+        stored = { snapshot: {}, outbox: [] };
+        editor = null;
+        status = '';
+        if (binding) {
+          try { stored = JSON.parse(localStorage.getItem(storageKey())) || stored; } catch {}
+        }
+        redraw(true);
+      }
+      if (!binding) return;
+      let message = '';
+      do {
+        const change = stored.outbox[0];
+        const payload = { revision: stored.snapshot.revision ?? -1, change, playback: report || undefined };
+        const reply = await api.ipc.invoke('cid:collection', binding.key, payload);
+        report = null;
+        if (!reply?.ok || !Number.isInteger(reply.data?.revision)) throw new Error(reply?.error || 'Coleção indisponível.');
+        stored.snapshot = { ...reply.data, entries: reply.data.entries || stored.snapshot.entries || [] };
+        if (change) {
+          if (!['applied', 'conflict', 'limit'].includes(reply.data.result)) throw new Error('Alteração não confirmada.');
+          if (reply.data.result === 'conflict') message = 'A playlist foi alterada em outro aparelho. Abra a versão atual para editar.';
+          if (reply.data.result === 'limit') message = 'A coleção atingiu o limite de itens.';
+          stored.outbox.shift();
+        }
+        persist();
+      } while (stored.outbox.length);
+      if (message || !status.startsWith('A playlist foi')) status = message;
+    } catch (error) { status = stored.outbox.length ? 'Alterações pendentes · aguardando a conexão.' : error.message; }
+    finally {
+      syncing = false;
+      if (!editor && !$('#collection-search')?.matches(':focus')) redraw();
+      else if ($('#collection-status')) $('#collection-status').textContent = status;
+    }
+  }
+  $('#shared-collection').onclick = () => {
+    if (!$('#cfm').hidden) return;
+    editor = null; query = ''; tab = 'recent';
+    void dlg({ title: 'Coleção Cobre ID', html: '<div id="collection-panel"></div>',
+      buttons: [{ label: 'Fechar', v: false }] });
+    const panel = $('#collection-panel');
+    panel.oninput = (event) => {
+      if (event.target.id === 'collection-name' && editor) editor.name = event.target.value;
+      if (event.target.id === 'collection-search') { query = event.target.value; redraw(); }
+    };
+    panel.onclick = (event) => {
+      const button = event.target.closest('[data-collection]');
+      if (!button) return;
+      const { collection: verb, item: id } = button.dataset;
+      const rows = visible();
+      const row = rows.find((item) => item.kind === 'playlist' && item.id === id);
+      const i = Number(id);
+      if (verb === 'tab') { tab = id; query = ''; }
+      if (verb === 'edit' && row) edit(row);
+      if (verb === 'new') edit(null);
+      if (verb === 'cancel') editor = null;
+      if (verb === 'add-mode' && editor) { editor.adding = !editor.adding; query = ''; }
+      if (verb === 'copy') {
+        const local = pls.find((item) => item.id === id && !item.smart && !item.builtin);
+        if (local) edit({ value: { name: local.name, trackIds: plTracks(local).map(trackId).filter((value) => value !== null) } }, true);
+      }
+      if (verb === 'append' && editor && editor.ids.length < 1000) editor.ids.push(i);
+      if (verb === 'remove' && editor) editor.ids.splice(i, 1);
+      if (editor && (verb === 'up' || verb === 'down')) editor.ids.splice(i + (verb === 'up' ? -1 : 1), 0, editor.ids.splice(i, 1)[0]);
+      if (verb === 'save' && editor) {
+        const name = editor.name.trim();
+        if (!name || editor.ids.length > 1000) status = 'Escolha um nome e até 1.000 faixas.';
+        else if (enqueue('playlist', editor.id || crypto.randomUUID(), editor.version, { name, trackIds: editor.ids })) editor = null;
+      }
+      if (verb === 'delete' && editor?.id && enqueue('playlist', editor.id, editor.version, null)) editor = null;
+      if (verb.startsWith('favorite-')) {
+        const kind = verb === 'favorite-album' ? 'album' : 'track';
+        enqueue(kind, id, 0, !rows.some((item) => item.kind === kind && item.id === id));
+      }
+      if (verb === 'play-list' && row) return play(row.value.trackIds);
+      if (verb === 'track') return play([i]);
+      if (verb === 'resume' && stored.snapshot.playback) {
+        const saved = stored.snapshot.playback;
+        return play(saved.trackIds, saved.index, saved.positionMs);
+      }
+      redraw(true);
+    };
+    redraw(true);
+    void sync();
+  };
+  function tick() {
+    const queue = binding && !audio.paused ? desktopConnectQueue(binding.hostId) : null;
+    const report = queue ? { trackIds: queue.trackIds, index: queue.index, positionMs: queue.positionMs } : null;
+    void sync(report);
+  }
+  tick();
+  setInterval(tick, 12_000);
+});
+
 // ---------- controle do PC pelo celular
 FXH('remote', () => {
   setInterval(() => {

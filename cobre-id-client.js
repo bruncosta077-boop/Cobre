@@ -90,6 +90,9 @@ class CobreIdClient {
   exchangeConnect(body) {
     return this._auth('POST', '/v1/connect/receiver', body);
   }
+  exchangeCollection(body) {
+    return this._auth('POST', '/v1/collection', body);
+  }
   connectHandoff(from, to) {
     return this._auth('POST', '/v1/connect/handoff', { from, to });
   }

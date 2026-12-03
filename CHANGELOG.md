@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.32.0 — Coleção Cobre ID
+
+- Abra **Coleção Cobre ID** no menu lateral para favoritar álbuns e faixas, criar e reorganizar playlists e retomar a última fila e posição compartilhadas.
+- As playlists locais podem ser copiadas pela aba **Playlists** da coleção. Alterações feitas offline são enviadas ao reconectar.
+- A coleção precisa do Cobre Server 1.9.0 e usa a sessão e a biblioteca do Desktop atual.
+
 ## 3.31.0 — atualização incremental da biblioteca
 
 - Clientes compatíveis recebem somente as mudanças nas faixas e recebem a seção de playlists se ela tiver mudado. A ordem das faixas é preservada.

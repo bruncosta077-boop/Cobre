@@ -2,6 +2,7 @@
 // Conta Cobre no Desktop: login ao abrir o app (se ainda não entrou) + presença em segundo plano.
 // Não altera a interface principal.
 const path = require('path'), fs = require('fs'), os = require('os');
+const { randomUUID } = require('node:crypto');
 const { CobreIdClient } = require('./cobre-id-client');
 
 let client = null, win = null, hb = null, promptTimer = null, ctx = null;
@@ -134,6 +135,29 @@ function init(c) {
     if (!c.fromPlayer?.(event)) return { ok: false, error: 'Abra Conexões no Cobre Desktop.' };
     const own = make().info.deviceId;
     return wrap(() => incoming === true ? make().connectHandoff(deviceId, own) : make().connectHandoff(own, deviceId))(event);
+  });
+  let collectionId;
+  function scopeOfCollection() {
+    const info = make().info;
+    if (!info.loggedIn || !info.deviceId) return null;
+    if (!collectionId) {
+      const libraryFile = path.join(app.getPath('userData'), 'collection-id.txt');
+      try { collectionId = fs.readFileSync(libraryFile, 'utf8').trim(); }
+      catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        collectionId = randomUUID();
+        fs.writeFileSync(libraryFile, collectionId, { flag: 'wx', mode: 0o600 });
+      }
+      if (!/^[0-9a-f-]{36}$/.test(collectionId)) throw new Error('Identidade da coleção inválida.');
+    }
+    return { key: JSON.stringify([info.server, info.email, collectionId]), hostId: info.deviceId };
+  }
+  ipcMain.handle('cid:collection-scope', (event) => c.fromPlayer?.(event) ? scopeOfCollection() : null);
+  ipcMain.handle('cid:collection', async (event, key, body) => {
+    if (!c.fromPlayer?.(event)) return { ok: false, code: 'forbidden' };
+    const current = scopeOfCollection();
+    if (!current || current.key !== key) return { ok: false, code: 'signed_out' };
+    return wrap(() => make().exchangeCollection({ ...body, hostId: current.hostId, libraryId: collectionId }))(event);
   });
   ipcMain.handle('cid:hostRequests', wrap(() => make().hostAccessRequests()));
   ipcMain.handle('cid:hostApprove', wrap((requestId) => make().approveHostAccess(requestId)));
