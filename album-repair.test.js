@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { matchEdition, overlayTrackMetadata, releaseId, trackHint } = require('./album-repair');
+const { albumRepair: { matchEdition, overlayTrackMetadata, releaseId, trackHint } } = require('./desktop-library-api');
 
 test('recognizes only canonical MusicBrainz release links', () => {
   const id = '35c63df8-a58f-4b97-9e2f-2b8a3085c239';

@@ -1,6 +1,6 @@
 # Histórico de versões — Cobre Desktop
 
-## 3.27.1 — revisão de metadados por edição
+## 3.27.2 — revisão de metadados por edição
 
 - Em Corrigir metadados, escolha uma edição do MusicBrainz e confira títulos, artistas, discos e números. A busca também aceita o link da edição e usa IDs já gravados em alguns arquivos.
 - Confirme ou ajuste as associações e deixe as faixas ambíguas de fora. A fila pode reordenar as faixas corrigidas que ainda vão tocar.
