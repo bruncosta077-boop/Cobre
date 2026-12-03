@@ -62,6 +62,39 @@ function publicLibraryTrack(track, id) {
   };
 }
 
+function publicLibraryPlaylists(stored, trackIds) {
+  const playlists = [];
+  const seen = new Set();
+  let remaining = 12_000;
+  let limited = false;
+  for (const playlist of Array.isArray(stored) ? stored : []) {
+    if (!playlist || playlist.smart || !Array.isArray(playlist.paths)) continue;
+    const { id } = playlist;
+    const name = typeof playlist.name === 'string' ? playlist.name.trim().slice(0, 120) : '';
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(id) || !name || seen.has(id)) continue;
+    if (playlists.length === 100 || remaining === 0) {
+      limited = true;
+      break;
+    }
+    const limit = Math.min(2_000, remaining);
+    const ids = [];
+    let missing = 0;
+    for (const file of playlist.paths) {
+      const trackId = trackIds.get(file);
+      if (trackId === undefined) missing++;
+      else if (ids.length < limit) ids.push(trackId);
+      else {
+        limited = true;
+        break;
+      }
+    }
+    playlists.push({ id, name, trackIds: ids, missing });
+    seen.add(id);
+    remaining -= ids.length;
+  }
+  return { playlists, playlistsLimited: limited };
+}
+
 const mbidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const id = (value) => typeof value === 'string' && mbidPattern.test(value) ? value.toLowerCase() : '';
 const key = (value) => String(value || '').toLowerCase().normalize('NFD')
@@ -144,6 +177,6 @@ function overlayTrackMetadata(track, patch) {
 }
 
 module.exports = {
-  albumEditionId, discNumberFromFolder, publicLibraryTrack, desktopAudioHeaders,
+  albumEditionId, discNumberFromFolder, publicLibraryTrack, publicLibraryPlaylists, desktopAudioHeaders,
   albumRepair: { id, key, quote, trackHint, releaseId, editionSummary, editionTracks, matchEdition, overlayTrackMetadata },
 };

@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.29.0 — playlists nos aparelhos conectados
+
+- Playlists criadas no Desktop aparecem nos clientes compatíveis assim que atualizam a biblioteca. A ordem original é preservada.
+- O catálogo autorizado compartilha apenas o nome da playlist e os IDs das faixas disponíveis. Playlists inteligentes ficam no Desktop.
+
 ## 3.28.3 — senha da Conta Cobre
 
 - O login permite mostrar ou ocultar a senha.

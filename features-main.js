@@ -7,7 +7,7 @@ const { createDiscoveryService, findTailscaleIPv4 } = require('./desktop-discove
 const { pipeline } = require('stream');
 const parseByteRange = require('./byte-range');
 const { createHostGrantAuthorizer } = require('./host-grant-access');
-const { publicLibraryTrack, desktopAudioHeaders, albumRepair: repair } = require('./desktop-library-api');
+const { publicLibraryTrack, publicLibraryPlaylists, desktopAudioHeaders, albumRepair: repair } = require('./desktop-library-api');
 module.exports = function (X) {
   const { app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin, fromPlayer, H } = X;
   const { fetchOnline, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB } = H;
@@ -305,8 +305,11 @@ module.exports = function (X) {
     if (u.pathname === '/') { res.writeHead(200, { ...hdr, 'Content-Type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(path.join(__dirname, 'remote.html'))); }
     const { tracks: T, byId, byPath } = rtracks();
     if (u.pathname === '/v1/library') {
+      const tracks = T.map(t => publicLibraryTrack(t, t.id));
+      const collections = u.searchParams.get('include') === 'playlists'
+        ? publicLibraryPlaylists(readJ('playlists.json', []), byPath) : {};
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      return res.end(JSON.stringify({ tracks: T.map(t => publicLibraryTrack(t, t.id)) }));
+      return res.end(JSON.stringify({ tracks, ...collections }));
     }
     if (u.pathname === '/v1/now-playing') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });

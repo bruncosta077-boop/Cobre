@@ -3,7 +3,33 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { albumEditionId, discNumberFromFolder, publicLibraryTrack, desktopAudioHeaders } = require('./desktop-library-api');
+const { albumEditionId, discNumberFromFolder, publicLibraryTrack, publicLibraryPlaylists, desktopAudioHeaders } = require('./desktop-library-api');
+
+test('projects saved playlists in playback order with no file paths or private fields', () => {
+  const stored = [
+    { id: 'p1', name: ' Seleção ', paths: ['track-b', 'track-a', 'track-b', 'missing'], secret: 'private' },
+    { id: 'p2', name: 'Inteligente', smart: {}, paths: [] },
+    { id: 'p3', name: 'Vazia', paths: [] },
+  ];
+  const result = publicLibraryPlaylists(stored, new Map([['track-a', 0], ['track-b', 42]]));
+  assert.deepEqual(result, {
+    playlists: [
+      { id: 'p1', name: 'Seleção', trackIds: [42, 0, 42], missing: 1 },
+      { id: 'p3', name: 'Vazia', trackIds: [], missing: 0 },
+    ],
+    playlistsLimited: false,
+  });
+  assert.deepEqual(publicLibraryPlaylists(null, new Map()), { playlists: [], playlistsLimited: false });
+});
+
+test('bounds the playlist payload and reports when it truncates a selection', () => {
+  const tracks = new Map([['track-a', 1]]);
+  const playlists = Array.from({ length: 8 }, (_, i) => ({ id: `p${i}`, name: 'X', paths: Array(2_001).fill('track-a') }));
+  const result = publicLibraryPlaylists(playlists, tracks);
+  assert.equal(result.playlistsLimited, true);
+  assert.equal(result.playlists.length, 6);
+  assert.equal(result.playlists.reduce((sum, row) => sum + row.trackIds.length, 0), 12_000);
+});
 
 test('publishes audio quality metadata and excludes local file paths', () => {
   const result = publicLibraryTrack({
