@@ -64,7 +64,7 @@ function init(c) {
     const own = make().info.deviceId;
     return wrap(() => incoming === true ? make().connectHandoff(deviceId, own) : make().connectHandoff(own, deviceId))(event);
   });
-  ipcMain.handle('cid:hostRequests wrap(() => make().hostAccessRequests()));
+  ipcMain.handle('cid:hostRequests', wrap(() => make().hostAccessRequests()));
   ipcMain.handle('cid:hostApprove', wrap((requestId) => make().approveHostAccess(requestId)));
   ipcMain.handle('cid:hostDeny', wrap((requestId) => make().denyHostAccess(requestId)));
   ipcMain.handle('cid:remove', wrap((id) => make().removeDevice(id)));

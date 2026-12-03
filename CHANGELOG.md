@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.28.1 — conexão com Mobile e TV
+
+- Corrige a inicialização da Conta Cobre. O Desktop volta a enviar presença, aprovar pedidos e validar permissões da biblioteca.
+- O pareamento e a reprodução continuam usando o mesmo protocolo, inclusive com aplicativos de versões anteriores compatíveis.
+
 ## 3.28.0 — caminho do áudio
 
 - O visor separa o arquivo de origem, a preparação, os efeitos, o motor do Cobre e o formato confirmado pelo WASAPI exclusivo.

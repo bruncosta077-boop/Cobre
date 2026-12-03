@@ -38,3 +38,23 @@ test('Cobre ID Desktop lista, aprova e recusa pedidos vinculados ao próprio hos
   assert.equal(calls[3].url.endsWith('/123e4567-e89b-42d3-a456-426614174001/deny'), true);
   assert.equal(calls[2].options.headers.Authorization, 'Bearer desktop-access-token');
 });
+
+test('Desktop inicia a Conta Cobre e registra os pontos de entrada para parear aparelhos', async () => {
+  const handlers = new Map();
+  const ipcMain = {
+    handle(name, handler) {
+      assert.equal(handlers.has(name), false, name);
+      handlers.set(name, handler);
+    },
+    on() {},
+  };
+  // A janela e os temporizadores só iniciam depois que o Electron termina de abrir.
+  const app = { whenReady: () => new Promise(() => {}), on() {} };
+  const { init } = require('./cobre-id-main');
+  const identity = init({ app, ipcMain });
+  assert.equal(typeof identity.validateHostGrant, 'function');
+  for (const name of ['status', 'login', 'devices', 'hostRequests', 'hostApprove', 'hostDeny', 'authorizeDevice']) {
+    assert.equal(typeof handlers.get('cid:' + name), 'function', name);
+  }
+  assert.equal((await handlers.get('cid:status')(null)).data.loggedIn, false);
+});
