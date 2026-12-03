@@ -39,3 +39,23 @@ test('host authorizer reports invalid grants separately from unavailable Cobre I
   assert.deepEqual(await denied(token, 'library.read'), { ok: false, status: 403, code: 'forbidden' });
   assert.deepEqual(await offline(token, 'library.read'), { ok: false, status: 503, code: 'cobre_id_unreachable' });
 });
+
+test('concurrent track and catalog requests share validation without extending a token', async () => {
+  let clock = 1000;
+  let requests = 0;
+  let respond;
+  const response = new Promise(resolve => { respond = resolve; });
+  const authorize = createHostGrantAuthorizer({ now: () => clock, validate: async () => { requests++; return response; } });
+  const token = 'x'.repeat(50);
+  const track = authorize(token, 'stream');
+  const catalog = authorize(token, 'library.read');
+  const controls = authorize(token, 'playback.control');
+  assert.equal(requests, 1);
+  respond({ active: true, scopes: ['stream', 'library.read'], tokenExpiresAt: 2000 });
+  assert.equal((await track).ok, true);
+  assert.equal((await catalog).ok, true);
+  assert.equal((await controls).status, 403);
+  clock = 2001;
+  assert.equal((await authorize(token, 'stream')).status, 401);
+  assert.equal(requests, 2);
+});

@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.33.0 — Conexão e reprodução
+
+- O Cobre Connect recupera a lista de aparelhos após quedas e mostra a causa da falha de reprodução quando o aparelho a informa.
+- O áudio remoto mantém o suporte à retomada por intervalo de bytes e diferencia arquivos ausentes de falhas temporárias do Desktop.
+- Requisições simultâneas usam a mesma validação de autorização, respeitando o vencimento do token.
+
 ## 3.32.0 — Coleção Cobre ID
 
 - Abra **Coleção Cobre ID** no menu lateral para favoritar álbuns e faixas, criar e reorganizar playlists e retomar a última fila e posição compartilhadas.

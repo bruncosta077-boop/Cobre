@@ -91,3 +91,33 @@ test('saved passwords require OS encryption and are scoped to the authenticated 
   login.forget();
   assert.equal(login.summary(), null);
 });
+
+test('late unauthorized responses reuse an access token already refreshed by another request', async () => {
+  let refreshes = 0;
+  let releaseSecond;
+  const secondOldResponse = new Promise(resolve => { releaseSecond = resolve; });
+  const reply = (status, body) => ({ ok: status < 400, status, json: async () => body });
+  const unauthorized = () => reply(401, { error: 'unauthorized' });
+  const client = new CobreIdClient({
+    store: { load: () => ({ server: 'http://127.0.0.1:8080', refresh: 'old' }), save: () => {} },
+    fetchImpl: async (url, options) => {
+      if (url.endsWith('/refresh')) {
+        refreshes++;
+        return reply(200, { accessToken: 'active', refreshToken: 'new', expiresIn: 300, device: { id: 'pc' } });
+      }
+      if (options.headers.Authorization === 'Bearer stale') {
+        if (url.endsWith('/devices')) return unauthorized();
+        await secondOldResponse;
+        return unauthorized();
+      }
+      return reply(200, { devices: [] });
+    },
+  });
+  client.access = 'stale';
+  client.accessExp = Date.now() + 60000;
+  const a = client.devices(), b = client.presence();
+  await a;
+  releaseSecond();
+  await b;
+  assert.equal(refreshes, 1);
+});

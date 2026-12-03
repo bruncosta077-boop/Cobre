@@ -79,9 +79,13 @@ class CobreIdClient {
   _clearSession() { this.access = null; delete this.s.refresh; this._save(); }
 
   async _auth(method, path, body) {
-    try { return await this._raw(method, path, body, await this._ensureAccess()); }
+    const token = await this._ensureAccess();
+    try { return await this._raw(method, path, body, token); }
     catch (e) {
-      if (e.status === 401 && e.code === 'unauthorized' && this.s.refresh) { this.access = null; return this._raw(method, path, body, await this._ensureAccess()); }
+      if (e.status === 401 && e.code === 'unauthorized' && this.s.refresh) {
+        if (this.access === token) this.access = null;
+        return this._raw(method, path, body, await this._ensureAccess());
+      }
       if (e.code === 'device_revoked') this._clearSession();
       throw e;
     }

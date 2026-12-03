@@ -4,8 +4,7 @@ const Bonjour = require('bonjour-service');
 const QRCode = require('qrcode');
 const { createDesktopPairingUri } = require('./desktop-pairing-qr');
 const { createDiscoveryService, findTailscaleIPv4 } = require('./desktop-discovery');
-const { pipeline } = require('stream');
-const parseByteRange = require('./byte-range');
+const { sendAudioRange } = require('./byte-range');
 const { createHostGrantAuthorizer } = require('./host-grant-access');
 const { publicLibraryPlaylists, serializeLibraryCatalog, catalogChanges, matchesCatalogRevision, desktopAudioHeaders, albumRepair: repair } = require('./desktop-library-api');
 module.exports = function (X) {
@@ -315,7 +314,14 @@ module.exports = function (X) {
       const requiredScope = u.pathname === '/v1/library' || u.pathname.endsWith('/cover') ? 'library.read'
         : u.pathname === '/v1/now-playing' ? 'playback.read' : u.pathname === '/v1/commands' ? 'playback.control' : 'stream';
       grant = await authorizeHostGrant(bearer[1], requiredScope);
-      if (!grant.ok) { const status = grant.status || 401; const error = grant.code || (status === 403 ? 'forbidden' : status === 503 ? 'authorization_unavailable' : 'invalid_host_grant'); res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ error })); }
+      if (res.destroyed) return;
+      if (!grant.ok) {
+        const status = grant.status || 401;
+        const error = grant.code || (status === 403 ? 'forbidden' : status === 503 ? 'authorization_unavailable' : 'invalid_host_grant');
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
+          ...(status === 503 ? { 'Retry-After': '2' } : {}) });
+        return res.end(JSON.stringify({ error }));
+      }
       const safeMethod = u.pathname === '/v1/commands' ? req.method === 'POST' : req.method === 'GET' || (req.method === 'HEAD' && /^\/v1\/tracks\/\d+\/(?:cover|stream)$/.test(u.pathname));
       if (!safeMethod) { res.writeHead(405, { Allow: u.pathname === '/v1/commands' ? 'POST' : 'GET, HEAD', 'Cache-Control': 'no-store' }); return res.end(); }
     } else if ((u.searchParams.get('k') || ck) !== token) { res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Acesso negado. Use o endereço completo mostrado no Cobre.'); }
@@ -402,24 +408,18 @@ module.exports = function (X) {
         const abort = new AbortController();
         res.once('close', () => abort.abort());
         try { file = await require('cobre-audio').compatibleFile(file, ud('decoded-audio'), abort.signal, t.codec); }
-        catch { if (!res.destroyed) { res.writeHead(415); res.end(); } return; }
+        catch (error) {
+          if (!res.destroyed) {
+            res.writeHead(error.code === 'ENOENT' ? 404 : 415, { 'Cache-Control': 'no-store' });
+            res.end();
+          }
+          return;
+        }
       }
     }
-    let size;
-    try { size = fs.statSync(file).size; } catch { res.writeHead(404); return res.end(); }
-    const range = parseByteRange(req.headers.range, size);
-    if (!range) { res.writeHead(416, { 'Content-Range': `bytes */${size}`, 'Accept-Ranges': 'bytes' }); return res.end(); }
-    const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
-    const headers = { 'Accept-Ranges': 'bytes', 'Content-Length': range.length, 'Content-Type': type, 'Cache-Control': 'no-store',
-      ...(v1 && kind === 'stream' ? desktopAudioHeaders(t, file !== t.path) : {}) };
-    if (range.partial) headers['Content-Range'] = `bytes ${range.start}-${range.end}/${size}`;
-    res.writeHead(range.partial ? 206 : 200, headers);
-    if (req.method === 'HEAD' || range.length === 0) return res.end();
-    pipeline(fs.createReadStream(file, { start: range.start, end: range.end }), res, (error) => {
-      if (error && !res.destroyed) {
-        if (res.headersSent) res.destroy(error);
-        else { res.writeHead(500); res.end(); }
-      }
+    return sendAudioRange(req, res, file, {
+      'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
+      ...(v1 && kind === 'stream' ? desktopAudioHeaders(t, file !== t.path) : {}),
     });
   }
   function startRemote() {

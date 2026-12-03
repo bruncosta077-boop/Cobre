@@ -479,7 +479,13 @@ function startConnectPanel(panel) {
   const list = panel.querySelector('.connect-list');
   const message = panel.querySelector('.connect-message');
   const rows = new Map();
-  let stopped = false, timer = null;
+  let stopped = false, timer = null, failures = 0;
+  const playbackIssues = new Map([
+    ['network', 'Conexão com o computador interrompida'],
+    ['authorization', 'Verifique a autorização'],
+    ['desktop_service', 'Serviço de áudio indisponível'],
+    ['track', 'Falha nesta faixa'],
+  ]);
   const open = () => !stopped && panel.isConnected && !$('#cfm').hidden;
   const setMessage = (text) => { if (message.textContent !== text) message.textContent = text; };
   const actions = [['previous', 'Anterior', 'prev'], ['play', 'Reproduzir', 'play'], ['next', 'Próxima', 'next']];
@@ -521,7 +527,8 @@ function startConnectPanel(panel) {
         if (!open()) return;
         if (!result.ok) setMessage(result.error || 'Não foi possível enviar o comando.');
         else if (result.data?.id) {
-          item.pending = { id: result.data.id, until: Date.now() + 7_000 };
+          const windowMs = Number(result.data.expiresInMs);
+          item.pending = { id: result.data.id, until: Date.now() + (windowMs === 12_000 ? 14_000 : 7_000) };
           setMessage('Aguardando resposta do aparelho…');
         }
       } catch {
@@ -563,11 +570,14 @@ function startConnectPanel(panel) {
       const result = await api.ipc.invoke('cid:devices');
       if (!open()) return;
       if (!result.ok || !Array.isArray(result.data)) {
-        for (const item of rows.values()) for (const button of item.buttons) button.disabled = true;
+        failures++;
+        for (const item of rows.values()) for (const button of [...item.buttons, ...item.move]) button.disabled = true;
         setMessage(result.code === 'signed_out' ? 'Entre em Conta Cobre para ver seus aparelhos.' :
-          result.error || 'O Cobre Server está indisponível.');
+          'Sem resposta do Cobre Server. Reconectando…');
         return;
       }
+      if (failures) setMessage('');
+      failures = 0;
       const own = result.data.find((d) => d.current);
       if (transferId && own?.handoff?.id === transferId) {
         const status = own.handoff.status;
@@ -595,7 +605,7 @@ function startConnectPanel(panel) {
         const name = d.name || type;
         item.row.querySelector('strong').textContent = name + ' · ' + type;
         const subtitle = track?.title
-          ? [!state ? 'Última faixa' : track.playing ? 'Tocando' : state.playRequested ? 'Carregando' : 'Pausado', track.title, track.artist].filter(Boolean).join(' · ')
+          ? [!state ? 'Última faixa' : track.playing ? 'Tocando' : playbackIssues.get(state.playbackIssue) || (state.playRequested ? 'Carregando' : 'Pausado'), track.title, track.artist].filter(Boolean).join(' · ')
           : d.online ? 'Nenhuma faixa informada' : 'Offline';
         item.row.querySelector('span').textContent = subtitle;
         item.row.classList.toggle('playing', !!track?.playing);
@@ -624,11 +634,12 @@ function startConnectPanel(panel) {
       }
     } catch {
       if (open()) {
-        for (const item of rows.values()) for (const button of item.buttons) button.disabled = true;
-        setMessage('O Cobre Server está indisponível.');
+        failures++;
+        for (const item of rows.values()) for (const button of [...item.buttons, ...item.move]) button.disabled = true;
+        setMessage('Sem resposta do Cobre Server. Reconectando…');
       }
     } finally {
-      if (open()) timer = setTimeout(refresh, 1_300);
+      if (open()) timer = setTimeout(refresh, Math.min(1_300 * 2 ** Math.min(failures, 3), 8_000));
     }
   }
   refresh();
