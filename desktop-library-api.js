@@ -21,6 +21,18 @@ function finitePositive(value, ceiling) {
   return Number.isFinite(number) && number > 0 ? Math.min(Math.round(number), ceiling) : 0;
 }
 
+function desktopAudioHeaders(track, converted) {
+  const codec = String(track.codec || track.fmt || '').replace(/[^\x20-\x7e]/g, '').trim().slice(0, 64);
+  const fields = [
+    ['X-Cobre-Source-Codec', codec],
+    ['X-Cobre-Source-Rate', finitePositive(track.sr, 50_000_000)],
+    ['X-Cobre-Source-Bits', finitePositive(track.bits, 64)],
+    ['X-Cobre-Source-Channels', finitePositive(track.channels, 32)],
+  ];
+  return { 'X-Cobre-Audio-Preparation': converted ? 'flac' : 'original',
+    ...Object.fromEntries(fields.filter(([, value]) => value).map(([name, value]) => [name, String(value)])) };
+}
+
 /** Public metadata projection for the paired TV/Mobile catalog. Never serialize local paths. */
 function publicLibraryTrack(track, id) {
   const spec = typeof track.spec === 'string' ? track.spec.slice(0, 120) : '';
@@ -132,6 +144,6 @@ function overlayTrackMetadata(track, patch) {
 }
 
 module.exports = {
-  albumEditionId, discNumberFromFolder, publicLibraryTrack,
+  albumEditionId, discNumberFromFolder, publicLibraryTrack, desktopAudioHeaders,
   albumRepair: { id, key, quote, trackHint, releaseId, editionSummary, editionTracks, matchEdition, overlayTrackMetadata },
 };

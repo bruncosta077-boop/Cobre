@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { albumEditionId, discNumberFromFolder, publicLibraryTrack } = require('./desktop-library-api');
+const { albumEditionId, discNumberFromFolder, publicLibraryTrack, desktopAudioHeaders } = require('./desktop-library-api');
 
 test('publishes audio quality metadata and excludes local file paths', () => {
   const result = publicLibraryTrack({
@@ -48,4 +48,13 @@ test('groups discs within one album folder and distinguishes editions', () => {
   assert.equal(track.albumArtist, 'Vários');
   assert.equal(track.discNumber, 2);
   assert.equal(track.albumEditionId, first);
+});
+
+test('audio stream reports the original format and actual preparation without local paths', () => {
+  const headers = desktopAudioHeaders({ codec: 'DSD\r\n', sr: 2822400, bits: 1, channels: 2, path: 'private/song.dsf' }, true);
+  assert.deepEqual(headers, {
+    'X-Cobre-Audio-Preparation': 'flac', 'X-Cobre-Source-Codec': 'DSD',
+    'X-Cobre-Source-Rate': '2822400', 'X-Cobre-Source-Bits': '1', 'X-Cobre-Source-Channels': '2',
+  });
+  assert.deepEqual(desktopAudioHeaders({}, false), { 'X-Cobre-Audio-Preparation': 'original' });
 });

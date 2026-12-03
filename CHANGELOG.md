@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.28.0 — caminho do áudio
+
+- O visor separa o arquivo de origem, a preparação, os efeitos, o motor do Cobre e o formato confirmado pelo WASAPI exclusivo.
+- O modo compartilhado mostra a saída usada pelo navegador e distingue a taxa do motor da entrega gerenciada pelo Windows.
+- O streaming informa o formato original e quando o Desktop preparou uma cópia FLAC para Android.
+
 ## 3.27.2 — revisão de metadados por edição
 
 - Em Corrigir metadados, escolha uma edição do MusicBrainz e confira títulos, artistas, discos e números. A busca também aceita o link da edição e usa IDs já gravados em alguns arquivos.

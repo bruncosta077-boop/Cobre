@@ -7,7 +7,7 @@ const { createDiscoveryService, findTailscaleIPv4 } = require('./desktop-discove
 const { pipeline } = require('stream');
 const parseByteRange = require('./byte-range');
 const { createHostGrantAuthorizer } = require('./host-grant-access');
-const { publicLibraryTrack, albumRepair: repair } = require('./desktop-library-api');
+const { publicLibraryTrack, desktopAudioHeaders, albumRepair: repair } = require('./desktop-library-api');
 module.exports = function (X) {
   const { app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin, fromPlayer, H } = X;
   const { fetchOnline, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB } = H;
@@ -378,7 +378,8 @@ module.exports = function (X) {
     const range = parseByteRange(req.headers.range, size);
     if (!range) { res.writeHead(416, { 'Content-Range': `bytes */${size}`, 'Accept-Ranges': 'bytes' }); return res.end(); }
     const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
-    const headers = { 'Accept-Ranges': 'bytes', 'Content-Length': range.length, 'Content-Type': type, 'Cache-Control': 'no-store' };
+    const headers = { 'Accept-Ranges': 'bytes', 'Content-Length': range.length, 'Content-Type': type, 'Cache-Control': 'no-store',
+      ...(v1 && kind === 'stream' ? desktopAudioHeaders(t, file !== t.path) : {}) };
     if (range.partial) headers['Content-Range'] = `bytes ${range.start}-${range.end}/${size}`;
     res.writeHead(range.partial ? 206 : 200, headers);
     if (req.method === 'HEAD' || range.length === 0) return res.end();

@@ -1241,19 +1241,28 @@ function signalPathHtml() {
   const track = cur();
   const exclusive = window.CobreExclusive;
   const output = exclusive?.output;
-  const device = output?.device || $('#out').selectedOptions[0]?.textContent || 'Padrão do Windows';
+  const sinkId = ctx.sinkId;
+  const isSilent = sinkId?.type === 'none';
+  const hasExplicitDevice = typeof sinkId === 'string' && sinkId && sinkId !== 'default';
+  const sharedDevice = hasExplicitDevice
+    ? [...$('#out').options].find((item) => item.value === sinkId)?.textContent || 'Dispositivo selecionado no Windows'
+    : 'Padrão do Windows';
+  const device = output?.device || (isSilent ? 'Aguardando saída do Windows' : sharedDevice);
+  const unavailable = exclusive?.status?.startsWith('Saída indisponível');
   const inputRate = convertedAudio ? convertedAudio.rate : track?.sr;
   const adjustments = [
     fx.bands.some((band, i) => band + fx.temp * TILT[i] !== 0) && 'Equalizador',
     fx.hp && 'Corte de graves', fx.lp && 'Corte de agudos',
     fx.cf !== 'off' && 'Crossfeed', fx.mono && 'Mono', fx.bal && 'Balanço',
     vz === 'vinyl' && fx.vn.on && 'Simulação de vinil',
+    typeof TB !== 'undefined' && TB.warm > 0 && 'Simulação valvulada',
+    !['off', 'gapless'].includes(fx.tr) && 'Crossfade ' + fx.tr + ' s',
     master.gain.value !== 1 && 'Volume ' + Math.round(master.gain.value * 100) + '%',
   ].filter(Boolean);
   const stage = (symbol, heading, detail) => `<li><span class="signal-icon" aria-hidden="true">${icon(symbol)}</span><div><strong>${esc(heading)}</strong><p>${esc(detail)}</p></div></li>`;
   const stages = [
-    stage('play', track?.title || 'Nenhuma faixa selecionada', track
-      ? [track.codec || track.fmt, track.mqa && 'MQA em áudio base', signalFormat({ rate: track.sr, bits: track.bits, channels: track.channels }), /kbps/i.test(track.spec) && track.spec].filter(Boolean).join(' · ')
+    stage('play', 'Arquivo original', track
+      ? [track.title, track.codec || track.fmt, track.mqa && 'MQA em áudio base', signalFormat({ rate: track.sr, bits: track.bits, channels: track.channels }), /kbps/i.test(track.spec) && track.spec].filter(Boolean).join(' · ')
       : 'Selecione uma faixa para ver detalhes da origem.'),
   ];
   if (conversion || conversionCanceled || convertedAudio) {
@@ -1269,13 +1278,14 @@ function signalPathHtml() {
   if (output && !output.floating) {
     stages.push(stage('rep', 'Formato de entrega', 'PCM float 32 bits → PCM inteiro ' + output.bits + ' bits'));
   }
-  stages.push(stage('out', 'Saída do Windows', output
+  stages.push(stage('out', output ? 'Formato confirmado pelo WASAPI' : 'Saída compartilhada do Windows', output
     ? 'WASAPI exclusivo · ' + signalRate(output.rate) + ' · ' + output.bits + ' bits PCM' + (output.floating ? ' float' : '') +
       (exclusive.usingFallback ? ' · taxa alternativa do dispositivo' : exclusive.automatic ? ' · acompanha a faixa' : ' · taxa fixa')
-    : exclusive?.status?.startsWith('Saída indisponível') ? exclusive.status : 'Saída compartilhada · mixer do sistema'));
-  return `<div class="signal-summary"><span class="signal-device">${output ? 'WASAPI EXCLUSIVO' : exclusive?.status?.startsWith('Saída indisponível') ? 'SAÍDA INDISPONÍVEL' : 'SAÍDA COMPARTILHADA'}</span><b>${esc(device)}</b></div>
+    : unavailable || isSilent ? exclusive?.status || 'Aguardando conexão'
+      : 'O Windows recebe o sinal pelo mixer do sistema.'));
+  return `<div class="signal-summary"><span class="signal-device">${output ? 'WASAPI EXCLUSIVO' : unavailable ? 'SAÍDA INDISPONÍVEL' : isSilent ? 'ROTEANDO ÁUDIO' : 'SAÍDA COMPARTILHADA'}</span><b>${esc(device)}</b></div>
     <ol class="signal-stages">${stages.join('')}</ol>
-    ${output ? '' : '<p class="signal-note">No modo compartilhado, a taxa e a profundidade finais do DAC não são informadas ao Cobre.</p>'}`;
+    <p class="signal-note">${output ? 'A leitura termina na interface WASAPI. O processamento interno do DAC ou do receiver fica a cargo do equipamento.' : 'A taxa do motor do Cobre é anterior ao mixer. O Windows gerencia o formato final da saída.'}</p>`;
 }
 function openSignalPath() {
   if (!$('#cfm').hidden) return;
