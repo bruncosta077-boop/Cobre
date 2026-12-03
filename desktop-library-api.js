@@ -95,6 +95,18 @@ function publicLibraryPlaylists(stored, trackIds) {
   return { playlists, playlistsLimited: limited };
 }
 
+function serializeLibraryCatalog(tracks, collections = {}) {
+  const body = Buffer.from(JSON.stringify({ tracks: tracks.map(track => publicLibraryTrack(track, track.id)), ...collections }));
+  return { body, etag: '"' + crypto.createHash('sha256').update(body).digest('hex') + '"' };
+}
+
+function matchesCatalogRevision(header, etag) {
+  return typeof header === 'string' && header.split(',').some(value => {
+    const tag = value.trim();
+    return tag === '*' || tag.replace(/^W\//, '') === etag;
+  });
+}
+
 const mbidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const id = (value) => typeof value === 'string' && mbidPattern.test(value) ? value.toLowerCase() : '';
 const key = (value) => String(value || '').toLowerCase().normalize('NFD')
@@ -178,5 +190,6 @@ function overlayTrackMetadata(track, patch) {
 
 module.exports = {
   albumEditionId, discNumberFromFolder, publicLibraryTrack, publicLibraryPlaylists, desktopAudioHeaders,
+  serializeLibraryCatalog, matchesCatalogRevision,
   albumRepair: { id, key, quote, trackHint, releaseId, editionSummary, editionTracks, matchEdition, overlayTrackMetadata },
 };

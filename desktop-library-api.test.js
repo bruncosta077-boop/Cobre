@@ -3,7 +3,21 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { albumEditionId, discNumberFromFolder, publicLibraryTrack, publicLibraryPlaylists, desktopAudioHeaders } = require('./desktop-library-api');
+const { albumEditionId, discNumberFromFolder, publicLibraryTrack, publicLibraryPlaylists, desktopAudioHeaders,
+  serializeLibraryCatalog, matchesCatalogRevision } = require('./desktop-library-api');
+
+test('catalog revisions follow the selected representation and change with playlist order or metadata', () => {
+  const tracks = [{ id: 7, title: 'Primeira' }, { id: 3, title: 'Segunda' }];
+  const full = (trackIds) => serializeLibraryCatalog(tracks, { playlists: [{ id: 'p1', trackIds }] });
+  const current = full([7, 3]);
+  assert.equal(current.etag, full([7, 3]).etag);
+  assert.notEqual(current.etag, full([3, 7]).etag);
+  assert.notEqual(current.etag, serializeLibraryCatalog(tracks).etag);
+  assert.notEqual(current.etag, serializeLibraryCatalog([{ id: 7, title: 'Outra' }, tracks[1]]).etag);
+  assert.equal(matchesCatalogRevision('"velho", W/' + current.etag, current.etag), true);
+  assert.equal(matchesCatalogRevision('"velho"', current.etag), false);
+  assert.equal(matchesCatalogRevision(undefined, current.etag), false);
+});
 
 test('projects saved playlists in playback order with no file paths or private fields', () => {
   const stored = [

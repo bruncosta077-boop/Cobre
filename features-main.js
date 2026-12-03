@@ -7,7 +7,7 @@ const { createDiscoveryService, findTailscaleIPv4 } = require('./desktop-discove
 const { pipeline } = require('stream');
 const parseByteRange = require('./byte-range');
 const { createHostGrantAuthorizer } = require('./host-grant-access');
-const { publicLibraryTrack, publicLibraryPlaylists, desktopAudioHeaders, albumRepair: repair } = require('./desktop-library-api');
+const { publicLibraryPlaylists, serializeLibraryCatalog, matchesCatalogRevision, desktopAudioHeaders, albumRepair: repair } = require('./desktop-library-api');
 module.exports = function (X) {
   const { app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin, fromPlayer, H } = X;
   const { fetchOnline, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB } = H;
@@ -273,12 +273,14 @@ module.exports = function (X) {
   }
   ipcMain.on('npState', (_e, s) => { np = s || {}; });
   const rcache = new Map();
-  const rtracks = () => {
-    let stamp = '';
+  const fileRevision = (file) => {
     try {
-      const stat = fs.statSync(LIB(), { bigint: true });
-      stamp = [stat.ino, stat.size, stat.mtimeNs].join(':');
-    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      const stat = fs.statSync(file, { bigint: true });
+      return [stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+    } catch (error) { if (error.code !== 'ENOENT') throw error; return ''; }
+  };
+  const rtracks = () => {
+    const stamp = fileRevision(LIB());
     if (rt?.stamp !== stamp) {
       const stored = stamp ? JSON.parse(fs.readFileSync(LIB(), 'utf8')).tracks || [] : [];
       const overrides = readJ('overrides.json', {});
@@ -287,6 +289,15 @@ module.exports = function (X) {
     }
     return rt;
   };
+  function catalogFor(library, includePlaylists) {
+    if (!includePlaylists) return library.catalog ??= serializeLibraryCatalog(library.tracks);
+    const stamp = fileRevision(ud('playlists.json'));
+    if (library.playlistCatalog?.stamp !== stamp) {
+      const playlists = publicLibraryPlaylists(readJ('playlists.json', []), library.byPath);
+      library.playlistCatalog = { stamp, ...serializeLibraryCatalog(library.tracks, playlists) };
+    }
+    return library.playlistCatalog;
+  }
   async function handle(req, res, token) {
     const u = new URL(req.url, 'http://x'), ck = ((req.headers.cookie || '').match(/ck=([^;]+)/) || [])[1];
     const protectedPath = /^\/v1\/(?:library|now-playing)$/.test(u.pathname) || u.pathname === '/v1/commands' || /^\/v1\/tracks\/\d+\/(?:cover|stream)$/.test(u.pathname);
@@ -303,13 +314,17 @@ module.exports = function (X) {
     } else if ((u.searchParams.get('k') || ck) !== token) { res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Acesso negado. Use o endereço completo mostrado no Cobre.'); }
     const hdr = { 'Set-Cookie': `ck=${token}; Path=/; SameSite=Lax` };
     if (u.pathname === '/') { res.writeHead(200, { ...hdr, 'Content-Type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(path.join(__dirname, 'remote.html'))); }
-    const { tracks: T, byId, byPath } = rtracks();
+    const library = rtracks();
+    const { tracks: T, byId, byPath } = library;
     if (u.pathname === '/v1/library') {
-      const tracks = T.map(t => publicLibraryTrack(t, t.id));
-      const collections = u.searchParams.get('include') === 'playlists'
-        ? publicLibraryPlaylists(readJ('playlists.json', []), byPath) : {};
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      return res.end(JSON.stringify({ tracks, ...collections }));
+      const { body, etag } = catalogFor(library, u.searchParams.get('include') === 'playlists');
+      const headers = { ETag: etag, 'Cache-Control': 'private, no-store' };
+      if (matchesCatalogRevision(req.headers['if-none-match'], etag)) {
+        res.writeHead(304, headers);
+        return res.end();
+      }
+      res.writeHead(200, { ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': body.length });
+      return res.end(body);
     }
     if (u.pathname === '/v1/now-playing') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });

@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.30.0 — atualização mais leve da biblioteca
+
+- O Desktop reaproveita a versão pronta do catálogo e só reenvia a biblioteca se ela tiver mudado desde a última consulta do Mobile ou da TV.
+- Alterações nas faixas, nos metadados e nas playlists invalidam a versão correspondente. Cada consulta continua exigindo a permissão da biblioteca.
+
 ## 3.29.0 — playlists nos aparelhos conectados
 
 - Playlists criadas no Desktop aparecem nos clientes compatíveis assim que atualizam a biblioteca. A ordem original é preservada.
