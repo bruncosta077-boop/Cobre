@@ -502,10 +502,70 @@ function rememberRecord(key, album) {
   if (recordSelections.size > 16) recordSelections.delete(recordSelections.keys().next().value);
 }
 
+
+let openingRecord = false;
+let cancelRecordFlight;
+function openRecordAlbum(album, card) {
+  const sleeve = card.querySelector('.record-sleeve');
+  const disc = card.querySelector('.record-vinyl');
+  const origin = sleeve.getBoundingClientRect();
+  const shouldAnimate = origin.width > 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const art = shouldAnimate ? sleeve.cloneNode(true) : null;
+  const vinyl = shouldAnimate ? disc.cloneNode(true) : null;
+  const discOrigin = shouldAnimate ? disc.getBoundingClientRect() : null;
+  const corner = shouldAnimate ? getComputedStyle(sleeve).borderRadius : '';
+  openingRecord = shouldAnimate;
+  try {
+    rolled = false;
+    scope.album = album;
+    render();
+  } finally {
+    openingRecord = false;
+  }
+  const destination = $('#ahc');
+  if (!art || !destination) return;
+  const target = destination.getBoundingClientRect();
+  if (!target.width || !target.height) return;
+
+  const flight = document.createElement('div');
+  flight.className = 'record-flight';
+  flight.setAttribute('aria-hidden', 'true');
+  for (const [piece, bounds] of [[vinyl, discOrigin], [art, origin]]) {
+    Object.assign(piece.style, {
+      left: bounds.left + 'px', top: bounds.top + 'px', width: bounds.width + 'px', height: bounds.height + 'px',
+    });
+    flight.append(piece);
+  }
+  document.body.append(flight);
+  const options = { duration: 280, easing: 'cubic-bezier(.22,.8,.24,1)', fill: 'both' };
+  const recordMotion = vinyl.animate([
+    { transform: 'translateX(0)', opacity: 1 },
+    { transform: 'translateX(' + (origin.left - discOrigin.left) + 'px)', opacity: 0 },
+  ], { ...options, duration: 145 });
+  const artMotion = art.animate([
+    { transform: 'none', borderRadius: corner },
+    { transform: 'translate(' + (target.left - origin.left) + 'px,' + (target.top - origin.top) +
+      'px) scale(' + target.width / origin.width + ',' + target.height / origin.height + ')',
+      borderRadius: getComputedStyle(destination).borderRadius },
+  ], options);
+  const reveal = destination.animate([{ opacity: 0 }, { opacity: 0, offset: .88 }, { opacity: 1 }], options);
+  const cleanUp = () => {
+    if (cancelRecordFlight === cleanUp) cancelRecordFlight = null;
+    flight.remove();
+    for (const motion of [recordMotion, artMotion, reveal]) motion.cancel();
+  };
+  cancelRecordFlight = cleanUp;
+  artMotion.finished.then(cleanUp, cleanUp);
+}
+
 function renderRecordBrowser(albums) {
   const grid = $('#grid'), key = libraryKey();
   const previous = recordSelections.get(key);
   let index = previous ? Math.max(0, albums.findIndex(album => album.key === previous)) : 0;
+  const loops = albums.length > 7;
+  const bounded = (position) => loops ? position : Math.max(0, Math.min(albums.length - 1, position));
+  const wrap = (position) => ((position % albums.length) + albums.length) % albums.length;
+  const at = (position) => albums[wrap(position)];
   grid.classList.add('records-view');
   grid.innerHTML = '<div class="record-browser">' +
     '<div class="record-viewport" tabindex="0" role="region" aria-label="Discos. Use as setas para navegar e Enter para abrir o álbum."><div class="record-track"></div></div>' +
@@ -517,15 +577,15 @@ function renderRecordBrowser(albums) {
   const title = grid.querySelector('.record-meta b'), artist = grid.querySelector('.record-meta span'), count = grid.querySelector('.record-meta small');
   const slots = new Map();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  let animation, drag, blockClick = 0, movedOnWheel = -Infinity;
+  let animation, drag, wheel, blockClick = 0;
 
   function draw() {
-    const start = Math.max(0, index - 2), end = Math.min(albums.length - 1, index + 2);
+    const start = bounded(index - 3), end = bounded(index + 3);
     for (const [position, card] of slots) {
       if (position < start || position > end) { card.remove(); slots.delete(position); }
     }
     for (let position = start; position <= end; position++) {
-      const album = albums[position];
+      const album = at(position);
       let card = slots.get(position);
       if (!card) {
         card = document.createElement('button');
@@ -545,41 +605,63 @@ function renderRecordBrowser(albums) {
       if (offset === 0) card.setAttribute('aria-current', 'true');
       else card.removeAttribute('aria-current');
     }
-    const album = albums[index];
+    const album = at(index);
     title.textContent = album.album || 'Sem álbum';
     artist.textContent = [album.artist, album.year || ''].filter(Boolean).join(' · ');
-    count.textContent = (index + 1) + ' de ' + albums.length;
-    back.disabled = index === 0;
-    forward.disabled = index === albums.length - 1;
+    count.textContent = (wrap(index) + 1) + ' de ' + albums.length;
+    back.disabled = !loops && index === 0;
+    forward.disabled = !loops && index === albums.length - 1;
   }
 
   function move(target, offset = 0) {
     animation?.cancel();
-    const next = Math.max(0, Math.min(albums.length - 1, target));
+    const next = bounded(target);
     const from = (next - index) * slots.get(index).offsetWidth + offset;
     track.style.transform = '';
     if (next !== index) {
       index = next;
-      rememberRecord(key, albums[index]);
       draw();
     }
+    rememberRecord(key, at(index));
     if (from && !reduced.matches) animation = track.animate(
       [{ transform: 'translateX(' + from + 'px)' }, { transform: 'translateX(0)' }],
       { duration: 245, easing: 'cubic-bezier(.22,.8,.24,1)' },
     );
   }
 
+
+  function scrub(offset, step) {
+    const next = bounded(index - Math.round(offset / step));
+    const remaining = offset + (next - index) * step;
+    offset = !loops && ((next === 0 && remaining > 0) || (next === albums.length - 1 && remaining < 0))
+      ? Math.sign(remaining) * Math.min(step * .25, Math.abs(remaining) * .24) : remaining;
+    if (next !== index) {
+      index = next;
+      draw();
+    }
+    track.style.transform = 'translateX(' + offset + 'px)';
+    return offset;
+  }
+
+  function finishWheel() {
+    if (!wheel) return;
+    clearTimeout(wheel.timer);
+    const { offset } = wheel;
+    wheel = null;
+    viewport.classList.remove('scrubbing');
+    if (viewport.isConnected) move(index, offset);
+  }
+
   function open() {
-    rememberRecord(key, albums[index]);
-    rolled = false;
-    scope.album = albums[index];
-    render();
+    finishWheel();
+    rememberRecord(key, at(index));
+    openRecordAlbum(at(index), slots.get(index));
   }
 
   viewport.addEventListener('keydown', event => {
     if (event.key === 'Enter' && event.target === viewport) { event.preventDefault(); return open(); }
     const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
-    if (direction) { event.preventDefault(); move(index + direction); }
+    if (direction) { event.preventDefault(); finishWheel(); move(index + direction); }
   });
   viewport.addEventListener('click', event => {
     const card = event.target.closest('[data-record]');
@@ -587,18 +669,19 @@ function renderRecordBrowser(albums) {
     const target = Number(card.dataset.record);
     viewport.focus({ preventScroll: true });
     if (target === index) open();
-    else move(target);
+    else { finishWheel(); move(target); }
   });
   viewport.addEventListener('contextmenu', event => {
     const card = event.target.closest('[data-record]');
     if (!card) return;
     event.preventDefault();
-    const album = albums[Number(card.dataset.record)], x = event.clientX, y = event.clientY;
+    const album = at(Number(card.dataset.record)), x = event.clientX, y = event.clientY;
     showCtx(x, y, menuFor(album.tracks, { x, y, album: true, cover: album }));
   });
   viewport.addEventListener('pointerdown', event => {
     if (event.button !== 0 || !event.isPrimary) return;
-    drag = { id: event.pointerId, x: event.clientX, offset: 0, active: false };
+    finishWheel();
+    drag = { id: event.pointerId, x: event.clientX, index, step: slots.get(index).offsetWidth, offset: 0, active: false };
   });
   viewport.addEventListener('pointermove', event => {
     if (drag?.id !== event.pointerId || !event.buttons) return;
@@ -607,39 +690,50 @@ function renderRecordBrowser(albums) {
     if (!drag.active) {
       drag.active = true;
       animation?.cancel();
+      viewport.classList.add('scrubbing');
       viewport.setPointerCapture(event.pointerId);
       viewport.focus({ preventScroll: true });
     }
-    const step = slots.get(index).offsetWidth;
-    const edge = (index === 0 && distance > 0) || (index === albums.length - 1 && distance < 0);
-    drag.offset = Math.max(-step, Math.min(step, distance * (edge ? .24 : 1)));
-    track.style.transform = 'translateX(' + drag.offset + 'px)';
+    drag.offset = scrub(distance + (index - drag.index) * drag.step, drag.step);
   });
   function finishDrag(event) {
     if (drag?.id !== event.pointerId) return;
-    const { active, offset } = drag;
+    const { active, offset, index: start } = drag;
     drag = null;
     if (!active) return;
+    viewport.classList.remove('scrubbing');
     blockClick = performance.now() + 260;
-    const next = event.type === 'pointerup' && Math.abs(offset) > 35 ? index - Math.sign(offset) : index;
+    const next = event.type === 'pointerup' && index === start && Math.abs(offset) > 35 ? index - Math.sign(offset) : index;
     move(next, offset);
   }
   viewport.addEventListener('pointerup', finishDrag);
   viewport.addEventListener('pointercancel', finishDrag);
   viewport.addEventListener('lostpointercapture', finishDrag);
+
   viewport.addEventListener('wheel', event => {
     const distance = event.shiftKey ? event.deltaX || event.deltaY : event.deltaX;
-    if (Math.abs(distance) < 10 || (!event.shiftKey && Math.abs(distance) < Math.abs(event.deltaY))) return;
+    if (!distance || (!event.shiftKey && Math.abs(distance) < Math.abs(event.deltaY))) return;
     event.preventDefault();
-    if (performance.now() - movedOnWheel < 180) return;
-    movedOnWheel = performance.now();
-    move(index + Math.sign(distance));
+    if (drag) return;
+    if (!wheel) {
+      animation?.cancel();
+      wheel = { step: slots.get(index).offsetWidth, offset: 0, rawOffset: 0, index };
+      viewport.classList.add('scrubbing');
+    }
+    const { step } = wheel;
+    const pixels = event.deltaMode === 1 ? distance * 16 : event.deltaMode === 2 ? distance * step : distance;
+    wheel.rawOffset -= pixels;
+    wheel.offset = scrub(wheel.rawOffset + (index - wheel.index) * step, step);
+    clearTimeout(wheel.timer);
+    wheel.timer = setTimeout(finishWheel, 105);
   }, { passive: false });
   back.addEventListener('click', () => {
+    finishWheel();
     move(index - 1);
     if (back.disabled) viewport.focus({ preventScroll: true });
   });
   forward.addEventListener('click', () => {
+    finishWheel();
     move(index + 1);
     if (forward.disabled) viewport.focus({ preventScroll: true });
   });
@@ -648,6 +742,7 @@ function renderRecordBrowser(albums) {
 
 function render() {
   clearTimeout(searchTimer);
+  cancelRecordFlight?.();
   $('#grid').classList.remove('records-view', 'square-albums');
   if (!scope.artist) rank = false;
   const s = $('#q').value.trim().toLowerCase(), gen = (t) => t.genre || 'Sem gênero';
@@ -729,6 +824,7 @@ function render() {
 
 function show() {
   const flat = mode === 'tracks' || mode === 'topTracks' || scope.album || scope.pl;
+  if (tab !== 'lib' || !flat) cancelRecordFlight?.();
   $('#grid').hidden = tab !== 'lib' || !!flat;
   $('#list').hidden = tab !== 'lib' || !flat;
   $('#queue').hidden = tab !== 'q';
@@ -744,7 +840,8 @@ function show() {
   const destination = tab === 'lib' ? JSON.stringify([mode, scope.artist, scope.genre, scope.album?.key, scope.pl?.id]) : tab;
   if (destination !== lastLibraryDestination) {
     if (tab === 'q') renderQueue();
-    animatePanel($(tab === 'lib' ? flat ? '#list' : '#grid' : tab === 'q' ? '#queue' : '#lyr'));
+    if (openingRecord) $('#list .ah > div:nth-child(2)')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
+    else animatePanel($(tab === 'lib' ? flat ? '#list' : '#grid' : tab === 'q' ? '#queue' : '#lyr'));
     lastLibraryDestination = destination;
   }
   $('#sort').style.display = flat || mode === 'playlists' || mode === 'topAlbums' || (mode === 'artists' && !scope.artist) || (mode === 'genres' && !scope.genre) ? 'none' : '';

@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.35.1 — Abertura dos discos
+
+- Arraste continuamente por vários discos, com volta do fim ao começo nas coleções maiores. O carrossel mantém até sete capas próximas prontas para navegar.
+- Ao abrir um disco no carrossel, a capa desliza até o cabeçalho do álbum enquanto o vinil se recolhe. A transição respeita a preferência de reduzir movimentos.
+
 ## 3.35.0 — Visual dos álbuns
 
 - Em **Preferências → Aparência → Visual dos álbuns**, escolha capas redondas, quadradas ou uma coleção de discos na horizontal.

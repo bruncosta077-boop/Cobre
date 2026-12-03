@@ -294,6 +294,7 @@ body:has(#play[aria-label="Pausar"]) #play{box-shadow:0 4px 12px #0005,inset 0 0
   opacity:calc(1 - .22 * var(--distance));cursor:pointer;z-index:calc(2 - var(--distance));
   transition:opacity var(--t-base) var(--ease-warm),transform var(--t-base) var(--ease-warm);
 }
+.record-viewport.scrubbing .record-item{transition:none}
 .record-item:hover{opacity:1}
 .record-item[aria-current="true"]{z-index:3}
 .record-sleeve,.record-vinyl{position:absolute;top:6%;width:84%;height:84%;pointer-events:none}
@@ -319,6 +320,10 @@ body:has(#play[aria-label="Pausar"]) #play{box-shadow:0 4px 12px #0005,inset 0 0
 .record-meta span{font-size:var(--fs-meta);color:var(--muted);margin-top:3px}
 .record-meta small{font:var(--fs-micro) var(--font-mono);color:var(--muted);margin-top:9px}
 @media(prefers-reduced-motion:reduce){.record-item{transition:none}}
+
+.record-flight{position:fixed;inset:0;z-index:15;pointer-events:none}
+.record-flight .record-sleeve,.record-flight .record-vinyl{right:auto;transform-origin:top left}
+
 
 #grid.windowed,#list.windowed{overflow-anchor:none;position:relative}
 #grid.windowed>.card{height:var(--library-item-height)}
