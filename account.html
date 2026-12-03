@@ -31,6 +31,9 @@
   button.pri:hover{filter:brightness(1.06);box-shadow:var(--glow-sm)}
   button:disabled{opacity:.5;cursor:default}
   button.small{font-size:12px}
+  .password-field{display:flex;align-items:center;gap:6px}.password-field input{min-width:0;flex:1}.password-field button{flex:none;padding:7px 9px;font-size:12px}
+  .remember-password{display:flex;align-items:center;gap:7px}.remember-password input{width:auto;margin:0;accent-color:var(--cu)}
+  .saved-password-actions{display:flex;gap:6px;margin-top:8px}.saved-password-actions button{font-size:12px;padding:6px 9px}
   .row{display:flex;gap:8px;margin-top:16px} .row>button{flex:1}
   .err{color:var(--danger);margin-top:12px;min-height:18px;font-size:13px}
   .dev{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)} .dev:first-child{border-top:0}
@@ -44,8 +47,14 @@
 <div class="mu">Uma conta para o computador, o celular e a TV.</div>
 
 <div id="out" class="card hide">
-  <label>Email</label><input id="email" type="email" autocomplete="username">
-  <label>Senha (mínimo 8 caracteres)</label><input id="pw" type="password" autocomplete="current-password">
+  <label for="email">E-mail</label><input id="email" type="email" autocomplete="username">
+  <label for="pw">Senha</label>
+  <div class="password-field"><input id="pw" type="password" autocomplete="current-password"><button id="show-pw" type="button" aria-controls="pw" aria-pressed="false">Mostrar</button></div>
+  <label class="remember-password"><input id="remember-pw" type="checkbox">Lembrar senha neste computador</label>
+  <div class="saved-password-actions">
+    <button id="use-pw" type="button" hidden>Usar senha salva</button>
+    <button id="forget-pw" type="button" hidden>Esquecer senha</button>
+  </div>
   <details id="adv" style="margin-top:12px"><summary class="mu small" style="cursor:pointer">Avançado: servidor do Cobre</summary>
     <input id="srv" placeholder="http://192.168.0.10:8080" style="margin-top:8px"></details>
   <div class="err" id="err"></div>

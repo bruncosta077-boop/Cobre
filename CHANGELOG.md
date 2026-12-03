@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.28.3 — senha da Conta Cobre
+
+- O login permite mostrar ou ocultar a senha.
+- A opção **Lembrar senha neste computador** usa a proteção do Windows. Você pode reutilizar a senha na mesma conta e servidor ou apagá-la pelo formulário.
+
 ## 3.28.2 — aviso de atualização
 
 - Ao detectar uma nova versão, o Desktop mostra um pop-up com acesso à atualização e a opção de adiar.

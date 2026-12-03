@@ -57,4 +57,37 @@ test('Desktop inicia a Conta Cobre e registra os pontos de entrada para parear a
     assert.equal(typeof handlers.get('cid:' + name), 'function', name);
   }
   assert.equal((await handlers.get('cid:status')(null)).data.loggedIn, false);
+  assert.deepEqual(await handlers.get('cid:saved-password')(null, 'http://127.0.0.1:8080', 'listener@cobre.test'),
+    { ok: false, code: 'forbidden', error: 'Abra a janela Conta Cobre para acessar a senha salva.' });
+});
+
+test('saved passwords require OS encryption and are scoped to the authenticated account and origin', (t) => {
+  const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+  const { createRememberedLogin } = require('./cobre-id-main');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cobre-login-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = () => path.join(dir, 'credential.enc');
+  let encryptedValue, enabled = true;
+  const protectedBytes = Buffer.from('fixture-protected-by-os');
+  const safeStorage = {
+    isEncryptionAvailable: () => enabled,
+    encryptString: (value) => { encryptedValue = value; return protectedBytes; },
+    decryptString: (value) => { assert.deepEqual(value, protectedBytes); return encryptedValue; },
+  };
+  const login = createRememberedLogin({ file, safeStorage });
+  const origin = 'http://127.0.0.1:8080';
+  assert.equal(login.summary(), null);
+  assert.equal(login.save(origin, 'Example@cobre.test', 'fixture-password'), true);
+  assert.deepEqual(fs.readFileSync(file()), protectedBytes);
+  assert.deepEqual(login.summary(), { origin, email: 'example@cobre.test' });
+  assert.equal(login.password(origin, 'example@cobre.test'), 'fixture-password');
+  assert.equal(login.password(origin, 'guest@cobre.test'), null);
+  assert.equal(login.password('http://127.0.0.1:9999', 'example@cobre.test'), null);
+  assert.equal(login.password(origin + '/anything', 'example@cobre.test'), null);
+  enabled = false;
+  assert.equal(login.password(origin, 'example@cobre.test'), null);
+  assert.equal(login.save(origin, 'example@cobre.test', 'replacement'), false);
+  enabled = true;
+  login.forget();
+  assert.equal(login.summary(), null);
 });

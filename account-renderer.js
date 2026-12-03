@@ -3,6 +3,35 @@ const $ = (id) => document.getElementById(id);
 const api = window.cobreAccount;
 const TYPES = { desktop: 'Computador', mobile: 'Celular', tv: 'TV' };
 let timer = null;
+let savedLogin = null, filledFromSaved = false;
+
+function showPassword(visible) {
+  $('pw').type = visible ? 'text' : 'password';
+  $('show-pw').textContent = visible ? 'Ocultar' : 'Mostrar';
+  $('show-pw').setAttribute('aria-pressed', String(visible));
+}
+
+function matchesSavedLogin() {
+  try {
+    return savedLogin?.origin === new URL($('srv').value.trim()).origin &&
+      savedLogin?.email === $('email').value.trim().toLowerCase();
+  } catch { return false; }
+}
+
+function updateSavedPasswordButtons() {
+  $('use-pw').hidden = !matchesSavedLogin();
+  $('forget-pw').hidden = !savedLogin;
+}
+
+function changedLoginFields() {
+  if (filledFromSaved) {
+    $('pw').value = '';
+    $('remember-pw').checked = false;
+    filledFromSaved = false;
+  }
+  showPassword(false);
+  updateSavedPasswordButtons();
+}
 
 function ago(ts) {
   if (!ts) return 'nunca conectou';
@@ -74,7 +103,18 @@ async function render() {
   for (const id of ['out']) $(id).classList.toggle('hide', logged);
   for (const id of ['in', 'pair', 'host-requests', 'devs', 'outRow']) $(id).classList.toggle('hide', !logged);
   if (!logged) {
-    if (r.ok) { $('email').value = s.email || ''; $('srv').value = s.server || s.defaultServer || 'http://localhost:8080'; }
+    const saved = await api.savedLogin();
+    savedLogin = saved.ok ? saved.data.account : null;
+    $('remember-pw').disabled = !saved.ok || !saved.data.available;
+    if (r.ok) {
+      $('email').value = s.email || savedLogin?.email || '';
+      $('srv').value = s.server || savedLogin?.origin || s.defaultServer || 'http://localhost:8080';
+    }
+    $('pw').value = '';
+    filledFromSaved = false;
+    showPassword(false);
+    $('remember-pw').checked = matchesSavedLogin();
+    updateSavedPasswordButtons();
     return;
   }
   $('me').textContent = s.email; $('srvTxt').textContent = s.server; setLink(s.link || { ok: false, text: '' });
@@ -82,8 +122,10 @@ async function render() {
 }
 
 async function go(create) {
+  if ($('bin').disabled) return;
   $('err').textContent = ''; $('bin').disabled = $('bnew').disabled = true;
-  const r = await api.login({ server: $('srv').value, email: $('email').value, password: $('pw').value, create });
+  const r = await api.login({ server: $('srv').value, email: $('email').value, password: $('pw').value, create,
+    rememberPassword: !$('remember-pw').disabled && $('remember-pw').checked });
   $('bin').disabled = $('bnew').disabled = false;
   if (!r.ok) {
     $('err').textContent = r.error + (r.code === 'network' ? ' Confira se o "Iniciar Cobre ID" está aberto e o endereço em "Avançado".' : '');
@@ -93,9 +135,39 @@ async function go(create) {
   $('pw').value = '';
   // Logou: confirma rapidinho e fecha. A conexão continua em segundo plano.
   document.body.innerHTML = '<h1>Pronto!</h1><div class="mu" style="margin-top:8px">Você está conectado ao Cobre. Pode usar o app normalmente; este computador já aparece no seu celular.</div>';
-  setTimeout(() => api.close(), 1800);
+  if (r.data.passwordSaveFailed) {
+    const note = document.createElement('p');
+    note.className = 'mu';
+    note.textContent = 'Não foi possível alterar a senha lembrada neste computador.';
+    document.body.append(note);
+  }
+  setTimeout(() => api.close(), r.data.passwordSaveFailed ? 4500 : 1800);
 }
 $('bin').onclick = () => go(false); $('bnew').onclick = () => go(true);
+$('show-pw').onclick = () => showPassword($('pw').type === 'password');
+$('email').addEventListener('input', changedLoginFields);
+$('srv').addEventListener('input', changedLoginFields);
+$('use-pw').onclick = async () => {
+  const server = $('srv').value, email = $('email').value;
+  const result = await api.savedPassword(server, email);
+  if (server !== $('srv').value || email !== $('email').value || !matchesSavedLogin()) return;
+  if (!result.ok || result.data == null) {
+    $('err').textContent = 'Não foi possível abrir a senha salva.';
+    return;
+  }
+  $('pw').value = result.data;
+  filledFromSaved = true;
+  $('remember-pw').checked = true;
+  showPassword(false);
+  $('pw').focus();
+};
+$('forget-pw').onclick = async () => {
+  const result = await api.forgetPassword();
+  if (!result.ok) { $('err').textContent = result.error || 'Não foi possível esquecer a senha.'; return; }
+  savedLogin = null;
+  changedLoginFields();
+  $('remember-pw').checked = false;
+};
 $('blater').onclick = () => api.close(); $('bnever').onclick = () => api.never();
 $('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(false); });
 $('bout').onclick = async () => { if (confirm('Sair desta conta neste computador?')) { await api.logout(); render(); } };

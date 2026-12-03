@@ -30,12 +30,12 @@ class CobreIdClient {
     return value;
   }
 
-  async _raw(method, path, body, token) {
-    if (!this.s.server) throw new CobreIdError(0, 'no_server', 'Informe o endereço do servidor.');
+  async _raw(method, path, body, token, server = this.s.server) {
+    if (!server) throw new CobreIdError(0, 'no_server', 'Informe o endereço do servidor.');
     let r;
     try {
-      r = await this.fetch(this.s.server + path, {
-        method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+      r = await this.fetch(server + path, {
+        method, redirect: 'error', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
         body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000),
       });
     } catch { throw new CobreIdError(0, 'network', 'Sem conexão com o servidor do Cobre.'); }
@@ -51,10 +51,12 @@ class CobreIdClient {
   }
 
   async signIn({ server, email, password, create }) {
-    this.s.server = this._normalizeServer(server || this.s.server);
+    const target = this._normalizeServer(server || this.s.server);
+    const sameAccount = target === this.s.server && String(email || '').trim().toLowerCase() === (this.s.email || '').toLowerCase();
     const j = await this._raw('POST', create ? '/v1/register' : '/v1/login', {
-      email, password, device: { id: this.s.deviceId || undefined, name: this.deviceName, type: this.deviceType },
-    });
+      email, password, device: { id: sameAccount ? this.s.deviceId || undefined : undefined, name: this.deviceName, type: this.deviceType },
+    }, undefined, target);
+    this.s.server = target;
     this._adopt(j);
     return this.info;
   }

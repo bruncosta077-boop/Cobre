@@ -7,6 +7,59 @@ const { CobreIdClient } = require('./cobre-id-client');
 let client = null, win = null, hb = null, promptTimer = null, ctx = null;
 let link = { ok: false, text: 'Desconectado' };
 
+function accountOrigin(raw) {
+  try {
+    const url = new URL(raw);
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password &&
+      !url.search && !url.hash && url.pathname === '/' ? url.origin : '';
+  } catch { return ''; }
+}
+
+function createRememberedLogin({ file, safeStorage }) {
+  const canSave = () => {
+    try { return safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend?.() !== 'basic_text'); }
+    catch { return false; }
+  };
+  const read = () => {
+    if (!canSave()) return null;
+    try {
+      const bytes = fs.readFileSync(file());
+      if (bytes.length > 8192) return null;
+      const login = JSON.parse(safeStorage.decryptString(bytes));
+      return accountOrigin(login?.origin) && typeof login.email === 'string' &&
+        typeof login.password === 'string' && login.password.length <= 200 ? login : null;
+    } catch { return null; }
+  };
+  return {
+    canSave,
+    summary() {
+      const login = read();
+      return login ? { origin: login.origin, email: login.email } : null;
+    },
+    password(server, email) {
+      const login = read(), origin = accountOrigin(server);
+      return login && origin && login.origin === origin && login.email === String(email || '').trim().toLowerCase() ?
+        login.password : null;
+    },
+    save(server, email, password) {
+      const origin = accountOrigin(server);
+      if (!canSave() || !origin || !email || typeof password !== 'string' || password.length > 200) return false;
+      const tmp = file() + '.tmp';
+      try {
+        fs.writeFileSync(tmp, safeStorage.encryptString(JSON.stringify({
+          origin, email: email.trim().toLowerCase(), password,
+        })), { mode: 0o600 });
+        fs.renameSync(tmp, file());
+        return true;
+      } catch {
+        try { fs.rmSync(tmp, { force: true }); } catch {}
+        return false;
+      }
+    },
+    forget() { fs.rmSync(file(), { force: true }); },
+  };
+}
+
 function init(c) {
   ctx = c;
   const { app, ipcMain } = c;
@@ -29,6 +82,7 @@ function init(c) {
       fs.writeFileSync(tmp, JSON.stringify(out, null, 2)); fs.renameSync(tmp, file()); // escrita atômica
     },
   };
+  const remembered = createRememberedLogin({ file: () => path.join(app.getPath('userData'), 'cobre-login.enc'), safeStorage: c.safeStorage });
   const make = () => { if (!client) client = new CobreIdClient({ store, deviceType: 'desktop', deviceName: os.hostname() }); return client; };
   const push = () => { if (win && !win.isDestroyed()) win.webContents.send('cid:link', link); };
   // Endereço padrão do servidor (quando houver um domínio oficial): arquivo cobre-config.json ao lado do app.
@@ -46,7 +100,24 @@ function init(c) {
   const wrap = (fn) => async (_e, ...a) => { try { return { ok: true, data: await fn(...a) }; } catch (e) { return { ok: false, code: e.code || 'error', error: e.message }; } };
   ipcMain.handle('cid:status', wrap(async () => ({ ...make().info, link, defaultServer: defaultServer() })));
   ipcMain.on('cid:open', () => open());
-  ipcMain.handle('cid:login', wrap(async (d) => { const i = await make().signIn(d); startBeat(); return i; }));
+  const accountOnly = (fn) => (event, ...args) => {
+    if (!win || win.isDestroyed() || event.sender !== win.webContents ||
+        event.senderFrame?.parent || event.senderFrame?.url !== 'cobre://app/account.html') {
+      return { ok: false, code: 'forbidden', error: 'Abra a janela Conta Cobre para acessar a senha salva.' };
+    }
+    return wrap(fn)(event, ...args);
+  };
+  ipcMain.handle('cid:saved-login', accountOnly(() => ({ available: remembered.canSave(), account: remembered.summary() })));
+  ipcMain.handle('cid:saved-password', accountOnly((server, email) => remembered.password(server, email)));
+  ipcMain.handle('cid:forget-password', accountOnly(() => remembered.forget()));
+  ipcMain.handle('cid:login', accountOnly(async (d) => {
+    const info = await make().signIn(d);
+    let passwordSaveFailed = false;
+    if (d.rememberPassword === true) passwordSaveFailed = !remembered.save(info.server, info.email, d.password);
+    else { try { remembered.forget(); } catch { passwordSaveFailed = true; } }
+    startBeat();
+    return { ...info, passwordSaveFailed };
+  }));
   ipcMain.handle('cid:logout', wrap(async () => { stopBeat(); await make().signOut(); c.remoteIdentityChanged?.(); link = { ok: false, text: 'Sem conta conectada' }; }));
   ipcMain.handle('cid:devices', wrap(() => make().devices()));
   ipcMain.handle('cid:connectCommand', async (event, id, action) => {
@@ -97,4 +168,4 @@ function open() {
   win.on('closed', () => { win = null; });
 }
 
-module.exports = { init, open };
+module.exports = { init, open, createRememberedLogin };
