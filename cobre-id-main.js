@@ -55,7 +55,16 @@ function init(c) {
     }
     return wrap(() => make().connectCommand(id, action))(event);
   });
-  ipcMain.handle('cid:hostRequests', wrap(() => make().hostAccessRequests()));
+  ipcMain.handle('cid:connectReceiver', async (event, report) => {
+    if (!c.fromPlayer?.(event) || !make().loggedIn) return { ok: false, code: 'signed_out' };
+    return wrap(async () => ({ ...(await make().exchangeConnect(report)), libraryId: make().info.deviceId }))(event);
+  });
+  ipcMain.handle('cid:connectHandoff', async (event, deviceId, incoming) => {
+    if (!c.fromPlayer?.(event)) return { ok: false, error: 'Abra Conexões no Cobre Desktop.' };
+    const own = make().info.deviceId;
+    return wrap(() => incoming === true ? make().connectHandoff(deviceId, own) : make().connectHandoff(own, deviceId))(event);
+  });
+  ipcMain.handle('cid:hostRequests wrap(() => make().hostAccessRequests()));
   ipcMain.handle('cid:hostApprove', wrap((requestId) => make().approveHostAccess(requestId)));
   ipcMain.handle('cid:hostDeny', wrap((requestId) => make().denyHostAccess(requestId)));
   ipcMain.handle('cid:remove', wrap((id) => make().removeDevice(id)));

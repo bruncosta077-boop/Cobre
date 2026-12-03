@@ -498,7 +498,18 @@ function startConnectPanel(panel) {
       row.querySelector('.connect-buttons').append(button);
       return button;
     });
-    const item = { row, buttons, sending: false, pending: null };
+    const move = [false, true].map((incoming) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ibtn connect-move';
+      button.textContent = incoming ? 'Trazer' : 'Enviar';
+      button.title = incoming ? 'Trazer fila para este computador' : 'Enviar fila para este aparelho';
+      button.hidden = true;
+      button.onclick = () => transfer(id, incoming);
+      row.querySelector('.connect-buttons').append(button);
+      return button;
+    });
+    const item = { row, buttons, move, sending: false, pending: null };
     for (const [index, button] of buttons.entries()) button.onclick = async () => {
       if (!open() || item.sending || item.pending) return;
       item.sending = true;
@@ -524,8 +535,30 @@ function startConnectPanel(panel) {
     return item;
   }
 
+  let transferId = '';
+  let transferUntil = 0;
+  let requestingTransfer = false;
+  async function transfer(deviceId, incoming) {
+    if (requestingTransfer || transferId) return;
+    requestingTransfer = true;
+    setMessage('Transferindo reprodução…');
+    try {
+      const result = await api.ipc.invoke('cid:connectHandoff', deviceId, incoming);
+      if (result.ok) { transferId = result.data.id; transferUntil = Date.now() + 49_000; }
+      else setMessage(result.error || 'Não foi possível transferir a reprodução.');
+    } catch {
+      setMessage('Não foi possível transferir a reprodução.');
+    } finally {
+      requestingTransfer = false;
+    }
+  }
+
   async function refresh() {
     if (!open()) return;
+    if (transferId && Date.now() >= transferUntil) {
+      transferId = '';
+      setMessage('A transferência não foi confirmada.');
+    }
     try {
       const result = await api.ipc.invoke('cid:devices');
       if (!open()) return;
@@ -535,7 +568,16 @@ function startConnectPanel(panel) {
           result.error || 'O Cobre Server está indisponível.');
         return;
       }
-      const devices = result.data.filter((d) => d.type === 'mobile' || d.type === 'tv');
+      const own = result.data.find((d) => d.current);
+      if (transferId && own?.handoff?.id === transferId) {
+        const status = own.handoff.status;
+        if (!['offer', 'load', 'pause'].includes(status)) {
+          transferId = '';
+          setMessage(status === 'applied' ? 'Reprodução transferida.' : status === 'source_not_paused'
+            ? 'Destino pronto. A origem não confirmou a pausa.' : 'Transferência interrompida. Confira a conexão dos aparelhos.');
+        }
+      }
+      const devices = result.data.filter((d) => !d.current && ['desktop', 'mobile', 'tv'].includes(d.type));
       for (const [id, item] of rows) {
         if (devices.some((d) => d.id === id)) continue;
         item.row.remove();
@@ -549,8 +591,9 @@ function startConnectPanel(panel) {
         const item = rows.get(d.id) || addDevice(d.id);
         const track = d.online && d.meta?.nowPlaying;
         const state = d.connect;
-        const name = d.name || (d.type === 'tv' ? 'TV' : 'Celular');
-        item.row.querySelector('strong').textContent = name + ' · ' + (d.type === 'tv' ? 'TV' : 'Celular');
+        const type = d.type === 'tv' ? 'TV' : d.type === 'desktop' ? 'Computador' : 'Celular';
+        const name = d.name || type;
+        item.row.querySelector('strong').textContent = name + ' · ' + type;
         const subtitle = track?.title
           ? [!state ? 'Última faixa' : track.playing ? 'Tocando' : state.playRequested ? 'Carregando' : 'Pausado', track.title, track.artist].filter(Boolean).join(' · ')
           : d.online ? 'Nenhuma faixa informada' : 'Offline';
@@ -572,7 +615,12 @@ function startConnectPanel(panel) {
         item.buttons[1].setAttribute('aria-label', label + ' em ' + name);
         item.buttons[1].querySelector('use').setAttribute('href', item.playRequested ? '#i-pause' : '#i-play');
         const available = [state?.canPrevious, state?.canPlay, state?.canNext];
-        item.buttons.forEach((button, index) => { button.disabled = item.sending || !!item.pending || !available[index]; });
+        item.buttons.forEach((button, index) => { button.disabled = d.type === 'desktop' || !!transferId || item.sending || !!item.pending || !available[index]; });
+        const sameLibrary = !!own?.connect?.libraryId && own.connect.libraryId === state?.libraryId;
+        item.move.forEach((button, index) => {
+          button.hidden = !sameLibrary;
+          button.disabled = requestingTransfer || !!transferId || !(index === 0 ? own?.connect?.canSendQueue : state?.canSendQueue);
+        });
       }
     } catch {
       if (open()) {
@@ -775,6 +823,99 @@ FXH('overrides', () => {
   api.ipc.invoke('ovLoad').then((m) => { ovMap = m || {}; ovLib = null; render(); });
   api.ipc.invoke('bonusLoad').then((m) => { bonusMap = m || {}; render(); });
 });
+
+// ---------- transferência da fila pelo Connect
+function desktopConnectQueue(libraryId) {
+  if (!libraryId || !cur() || q.length > 1000 || q.some((track) => !Number.isInteger(track.id) || track.id < 0)) return null;
+  return { hostId: libraryId, trackIds: q.map((track) => track.id), index: pos,
+    positionMs: Math.min(86_400_000, Math.round(audio.currentTime * 1000) || 0),
+    playing: !audio.paused || outputPending || !!conversion, shuffle: false, repeatMode: repeat ? 2 : 0 };
+}
+
+async function applyDesktopHandoff(order, libraryId, deadline) {
+  const queue = order.queue;
+  if (!queue || queue.hostId !== libraryId || deadline <= performance.now()) return false;
+  if (order.phase === 'pause') {
+    const current = desktopConnectQueue(libraryId);
+    if (!current || current.index !== queue.index || current.trackIds.length !== queue.trackIds.length ||
+        current.trackIds.some((id, index) => id !== queue.trackIds[index])) return false;
+    cancelPlaybackRequest();
+    clearConversion(true);
+    decks.forEach(({ el }) => el.pause());
+    return true;
+  }
+  if (order.phase !== 'load' || !Array.isArray(queue.trackIds) || queue.trackIds.length > 1000) return false;
+  const byId = new Map(lib.map((track) => [track.id, track]));
+  const replacement = queue.trackIds.map((id) => byId.get(id));
+  const track = replacement[queue.index];
+  if (!track || replacement.some((item) => !item)) return false;
+  const previous = { queue: q, index: pos, positionMs: Math.round(audio.currentTime * 1000),
+    playing: !audio.paused || outputPending, shuffle, repeat };
+  audio.pause();
+  q = replacement; pos = queue.index; shuffle = !!queue.shuffle; repeat = queue.repeatMode !== 0;
+  failedTracks.clear();
+  connectLoadingTrack = track;
+  try {
+    go(track, undefined, undefined, queue);
+    const readyBy = Math.min(deadline, performance.now() + 25_000);
+    while (q === replacement && cur() === track && performance.now() < readyBy) {
+      if (audio.error || (!conversion && !audio.getAttribute('src'))) break;
+      if (!conversion && audio.readyState >= (queue.playing ? 3 : 2) && !audio.seeking &&
+          (!queue.playing || (!audio.paused && !outputPending))) return true;
+      await new Promise((resolve) => setTimeout(resolve, 125));
+    }
+    if (q === replacement && cur() === track) {
+      cancelPlaybackRequest(); clearConversion(true); audio.pause();
+      q = previous.queue; pos = previous.index; shuffle = previous.shuffle; repeat = previous.repeat;
+      if (cur()) go(cur(), undefined, undefined, previous);
+      else { audio.removeAttribute('src'); audio.load(); mark(); }
+    }
+    return false;
+  } finally {
+    connectLoadingTrack = null;
+  }
+}
+
+function startDesktopConnectReceiver() {
+  let libraryId = '';
+  let acknowledgement = null;
+  let lastHandled = '';
+  let retry = 1_500;
+  async function poll() {
+    const t = cur();
+    const nowPlaying = t && { title: t.title, artist: t.artist || 'Artista desconhecido', album: t.album,
+      playing: !audio.paused, positionSeconds: audio.currentTime, durationSeconds: playbackDuration() };
+    const started = performance.now();
+    try {
+      const response = await api.ipc.invoke('cid:connectReceiver', {
+        handoffVersion: 1, canSendQueue: !!t && q.length <= 1000 && Number.isInteger(t.id),
+        nowPlaying, handoffAck: acknowledgement,
+      });
+      if (!response?.ok) {
+        if (response?.code === 'signed_out') { libraryId = ''; acknowledgement = null; lastHandled = ''; }
+        retry = Math.min(retry * 2, 8_000);
+        return;
+      }
+      retry = t ? 1_500 : 2_500;
+      if (libraryId !== response.data.libraryId) { libraryId = response.data.libraryId; lastHandled = ''; }
+      acknowledgement = null;
+      const order = response.data.handoff;
+      if (!order?.id || lastHandled === order.id + ':' + order.phase) return;
+      lastHandled = order.id + ':' + order.phase;
+      const deadline = started + order.remainingMs - 1_500;
+      acknowledgement = { id: order.id, phase: order.phase };
+      if (order.phase === 'offer') acknowledgement.queue = desktopConnectQueue(libraryId);
+      else acknowledgement.result = (await applyDesktopHandoff(order, libraryId, deadline)) ? 'applied' : 'unavailable';
+      retry = 0;
+    } catch {
+      retry = Math.max(1_500, Math.min(retry * 2, 8_000));
+    } finally {
+      setTimeout(poll, retry);
+    }
+  }
+  poll();
+}
+FXH('connect-handoff', startDesktopConnectReceiver);
 
 // ---------- controle do PC pelo celular
 FXH('remote', () => {

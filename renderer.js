@@ -202,7 +202,13 @@ api.ipc.on('audio:progress', (id, seconds) => {
   $('#audio-conversion-label').textContent = fraction === null ? 'Preparando áudio…' : 'Preparando áudio · ' + fraction + '%';
   $('#audio-preparation').hidden = false;
 });
-async function prepareTrack(track) {
+let connectLoadingTrack = null;
+function installTrackSource(url, start) {
+  audio.src = url;
+  if (start) audio.currentTime = start.positionMs / 1000;
+  if (start?.playing !== false) requestPlay(audio);
+}
+async function prepareTrack(track, start) {
   clearConversion(true);
   convertedAudio = null;
   conversionCanceled = false;
@@ -222,8 +228,7 @@ async function prepareTrack(track) {
   }
   clearConversion();
   convertedAudio = result;
-  audio.src = result.url;
-  requestPlay(audio);
+  installTrackSource(result.url, start);
 }
 function playPrepared(el) {
   void ctx.resume().catch(() => {});
@@ -440,7 +445,7 @@ function mark() {
   renderQueue();
 }
 
-function go(t, d, X) {
+function go(t, d, X, start) {
   clearTimeout(swapTimer); swapTimer = null; counted = false;
   cancelPlaybackRequest();
   clearConversion(true); convertedAudio = null; conversionCanceled = false;
@@ -456,8 +461,8 @@ function go(t, d, X) {
     ctx.resume();
     $('#cur').textContent = '0:00'; $('#tot').textContent = fmt(t.dur) || '0:00';
     $('#seek').value = 0; fill($('#seek'));
-    if (needsConversion(t)) void prepareTrack(t);
-    else { audio.src = t.url; requestPlay(audio); }
+    if (needsConversion(t)) void prepareTrack(t, start);
+    else installTrackSource(t.url, start);
   }
   $('#title').textContent = t.title;
   $('#meta').textContent = [t.artist, t.album].filter(Boolean).join(' · ') || 'Artista desconhecido';
@@ -501,7 +506,7 @@ function skipFailedTrack() {
 
 function handlePlaybackError() {
   const failed = cur();
-  if (!failed || conversion || conversionCanceled || failedTracks.has(failed)) return;
+  if (!failed || failed === connectLoadingTrack || conversion || conversionCanceled || failedTracks.has(failed)) return;
   if (audio.src === failed.url && [3, 4].includes(audio.error?.code)) {
     void prepareTrack(failed);
     return;

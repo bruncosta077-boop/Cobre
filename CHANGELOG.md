@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.26.0 — troca de aparelho pelo Cobre Connect
+
+- Em Conexões, use Enviar ou Trazer para mover a fila e a posição entre aparelhos ligados à mesma biblioteca.
+- O destino confirma que a faixa está pronta antes de a origem pausar. A conexão do Connect tenta se restabelecer após falhas temporárias.
+- A transferência exige o Cobre Server 1.8.0 e clientes compatíveis.
+
 ## 3.25.0 — biblioteca por edição e disco
 
 - A biblioteca agrupa coletâneas pelo artista do álbum e ordena faixas pelo disco e número. O Desktop aproveita pastas como CD 2 quando a faixa está sem a tag de disco.

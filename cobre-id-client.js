@@ -85,6 +85,13 @@ class CobreIdClient {
     }
   }
 
+  exchangeConnect(body) {
+    return this._auth('POST', '/v1/connect/receiver', body);
+  }
+  connectHandoff(from, to) {
+    return this._auth('POST', '/v1/connect/handoff', { from, to });
+  }
+
   devices() { return this._auth('GET', '/v1/devices').then((j) => j.devices); }
   connectCommand(deviceId, action) {
     if (typeof deviceId !== 'string' || !/^[a-f0-9-]{36}$/.test(deviceId) ||

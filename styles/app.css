@@ -859,5 +859,7 @@ body.cin:not(.cly1):not(.cly2) #cw{width:min(100%,calc(100vh - 200px))}
 .connect-device.playing .connect-info span{color:var(--accent-hi)}
 .connect-buttons{display:flex;align-items:center;gap:3px}
 #cbox .connect-buttons .ibtn{width:30px;height:30px;padding:5px;display:grid;place-items:center}
+#cbox .connect-buttons .ibtn.connect-move{width:auto;padding-inline:7px;font-size:11px}
+#cbox .connect-buttons .ibtn[hidden]{display:none}
 #cbox .connect-buttons .ibtn svg{width:15px;height:15px;fill:currentColor}
 #cbox .connect-buttons .connect-play:not(:disabled){background:var(--cu);color:var(--on-accent)}
