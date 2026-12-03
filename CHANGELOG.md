@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.35.0 — Visual dos álbuns
+
+- Em **Preferências → Aparência → Visual dos álbuns**, escolha capas redondas, quadradas ou uma coleção de discos na horizontal.
+- Navegue pelos discos com mouse, roda horizontal ou teclado. Abra um álbum e volte ao disco selecionado.
+- A coleção carrega apenas as capas próximas e respeita a configuração de reduzir movimentos.
+
 ## 3.34.0 — Fluidez e navegação
 
 - Grades e listas grandes mantêm na tela apenas os itens próximos da área visível.

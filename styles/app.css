@@ -273,6 +273,53 @@ body:has(#play[aria-label="Pausar"]) #play{box-shadow:0 4px 12px #0005,inset 0 0
 
 /* ---------------------------------------------------------------- grade de discos */
 #grid{flex:1;overflow:auto;min-height:0;padding:8px 28px 40px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:30px 22px;align-content:start}
+
+#grid.square-albums > .card > .cv{border-radius:var(--r-md)}
+#grid.records-view{display:flex;align-items:stretch;padding:0;overflow:hidden}
+.record-browser{width:100%;min-width:0;display:flex;flex-direction:column;justify-content:center;padding:8px 0 clamp(12px,5vh,54px)}
+.record-viewport{
+  --record-step:min(clamp(135px,22vw,290px),clamp(104px,43vh,290px));
+  position:relative;overflow:hidden;height:calc(var(--record-step) + 48px);
+  cursor:grab;touch-action:pan-y;user-select:none;
+  background:radial-gradient(ellipse at center,var(--accent-soft),transparent 65%);
+  mask-image:linear-gradient(to right,transparent,#000 10%,#000 90%,transparent);
+}
+.record-viewport:active,.record-viewport:active .record-item{cursor:grabbing}
+.record-viewport:focus-visible{outline:0;box-shadow:inset 0 -2px var(--cu)}
+.record-track{position:absolute;inset:0}
+.record-item,.record-item:active{
+  position:absolute;top:50%;left:calc(50% + var(--slot) * var(--record-step));
+  width:var(--record-step);aspect-ratio:1;display:block;padding:0;background:none;border:0;
+  transform:translate(-50%,-50%) scale(calc(1 - .13 * var(--distance)));
+  opacity:calc(1 - .22 * var(--distance));cursor:pointer;z-index:calc(2 - var(--distance));
+  transition:opacity var(--t-base) var(--ease-warm),transform var(--t-base) var(--ease-warm);
+}
+.record-item:hover{opacity:1}
+.record-item[aria-current="true"]{z-index:3}
+.record-sleeve,.record-vinyl{position:absolute;top:6%;width:84%;height:84%;pointer-events:none}
+.record-sleeve{
+  display:block;left:3%;border-radius:var(--r-md);background:var(--cover-empty) center/cover;
+  box-shadow:0 0 0 1px var(--line),var(--shadow-lift);
+}
+.record-sleeve::after{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--sheen)}
+.record-item[aria-current="true"] .record-sleeve{box-shadow:0 0 0 1px var(--cu),var(--shadow-lift)}
+.record-vinyl{
+  display:block;right:2%;border-radius:50%;
+  background:
+    radial-gradient(circle,#141210 0 2%,#76553d 2.5% 11%,transparent 12%),
+    repeating-radial-gradient(circle,#1d1916 0px,#24201d 2px,#191613 3px,#191613 5px);
+  box-shadow:0 0 0 1px var(--line),0 8px 20px #0003;
+}
+.record-caption{display:grid;grid-template-columns:36px minmax(0,1fr) 36px;align-items:center;gap:12px;width:min(420px,88%);margin:0 auto;text-align:center}
+.record-prev svg{transform:rotate(180deg)}
+.record-caption button:disabled{opacity:.28;cursor:default}
+.record-meta{min-width:0}
+.record-meta>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.record-meta b{font-size:clamp(1rem,1.7vw,1.32rem);letter-spacing:-.025em}
+.record-meta span{font-size:var(--fs-meta);color:var(--muted);margin-top:3px}
+.record-meta small{font:var(--fs-micro) var(--font-mono);color:var(--muted);margin-top:9px}
+@media(prefers-reduced-motion:reduce){.record-item{transition:none}}
+
 #grid.windowed,#list.windowed{overflow-anchor:none;position:relative}
 #grid.windowed>.card{height:var(--library-item-height)}
 #grid>.library-spacer{grid-column:1/-1}

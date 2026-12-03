@@ -342,6 +342,7 @@ render = function () {
   try { prepRender(); } catch (e) { console.error(e); }
   if (mode === 'picks' || mode === 'discover') {
     gridWindow.clear(); trackWindow.clear();
+    $('#grid').classList.remove('records-view', 'square-albums');
     if (mode === 'picks') renderPicks();
     else renderDiscover().catch((e) => console.error(e));
     return;

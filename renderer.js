@@ -493,8 +493,162 @@ function animatePanel(panel) {
   motion.id = 'cobre-view';
 }
 
+const albumLayouts = [['round', 'Redondas'], ['square', 'Quadradas'], ['records', 'Discos']];
+const albumLayout = () => albumLayouts.find(([value]) => value === localStorage.albumLayout)?.[0] || 'round';
+const recordSelections = new Map();
+function rememberRecord(key, album) {
+  recordSelections.delete(key);
+  recordSelections.set(key, album.key);
+  if (recordSelections.size > 16) recordSelections.delete(recordSelections.keys().next().value);
+}
+
+function renderRecordBrowser(albums) {
+  const grid = $('#grid'), key = libraryKey();
+  const previous = recordSelections.get(key);
+  let index = previous ? Math.max(0, albums.findIndex(album => album.key === previous)) : 0;
+  grid.classList.add('records-view');
+  grid.innerHTML = '<div class="record-browser">' +
+    '<div class="record-viewport" tabindex="0" role="region" aria-label="Discos. Use as setas para navegar e Enter para abrir o álbum."><div class="record-track"></div></div>' +
+    '<div class="record-caption"><button type="button" class="ibtn record-prev" title="Disco anterior" aria-label="Disco anterior">' + icon('chev') + '</button>' +
+    '<div class="record-meta" aria-live="polite"><b></b><span></span><small></small></div>' +
+    '<button type="button" class="ibtn record-next" title="Próximo disco" aria-label="Próximo disco">' + icon('chev') + '</button></div></div>';
+  const viewport = grid.querySelector('.record-viewport'), track = grid.querySelector('.record-track');
+  const back = grid.querySelector('.record-prev'), forward = grid.querySelector('.record-next');
+  const title = grid.querySelector('.record-meta b'), artist = grid.querySelector('.record-meta span'), count = grid.querySelector('.record-meta small');
+  const slots = new Map();
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let animation, drag, blockClick = 0, movedOnWheel = -Infinity;
+
+  function draw() {
+    const start = Math.max(0, index - 2), end = Math.min(albums.length - 1, index + 2);
+    for (const [position, card] of slots) {
+      if (position < start || position > end) { card.remove(); slots.delete(position); }
+    }
+    for (let position = start; position <= end; position++) {
+      const album = albums[position];
+      let card = slots.get(position);
+      if (!card) {
+        card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'record-item';
+        card.tabIndex = -1;
+        card.dataset.record = position;
+        card.setAttribute('aria-label', album.album || 'Sem álbum');
+        card.innerHTML = '<span class="record-vinyl" aria-hidden="true"></span><span class="record-sleeve" aria-hidden="true"></span>';
+        track.append(card);
+        slots.set(position, card);
+        bg(card.querySelector('.record-sleeve'), album.tracks[0]);
+      }
+      const offset = position - index;
+      card.style.setProperty('--slot', offset);
+      card.style.setProperty('--distance', Math.abs(offset));
+      if (offset === 0) card.setAttribute('aria-current', 'true');
+      else card.removeAttribute('aria-current');
+    }
+    const album = albums[index];
+    title.textContent = album.album || 'Sem álbum';
+    artist.textContent = [album.artist, album.year || ''].filter(Boolean).join(' · ');
+    count.textContent = (index + 1) + ' de ' + albums.length;
+    back.disabled = index === 0;
+    forward.disabled = index === albums.length - 1;
+  }
+
+  function move(target, offset = 0) {
+    animation?.cancel();
+    const next = Math.max(0, Math.min(albums.length - 1, target));
+    const from = (next - index) * slots.get(index).offsetWidth + offset;
+    track.style.transform = '';
+    if (next !== index) {
+      index = next;
+      rememberRecord(key, albums[index]);
+      draw();
+    }
+    if (from && !reduced.matches) animation = track.animate(
+      [{ transform: 'translateX(' + from + 'px)' }, { transform: 'translateX(0)' }],
+      { duration: 245, easing: 'cubic-bezier(.22,.8,.24,1)' },
+    );
+  }
+
+  function open() {
+    rememberRecord(key, albums[index]);
+    rolled = false;
+    scope.album = albums[index];
+    render();
+  }
+
+  viewport.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && event.target === viewport) { event.preventDefault(); return open(); }
+    const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    if (direction) { event.preventDefault(); move(index + direction); }
+  });
+  viewport.addEventListener('click', event => {
+    const card = event.target.closest('[data-record]');
+    if (!card || performance.now() < blockClick) return;
+    const target = Number(card.dataset.record);
+    viewport.focus({ preventScroll: true });
+    if (target === index) open();
+    else move(target);
+  });
+  viewport.addEventListener('contextmenu', event => {
+    const card = event.target.closest('[data-record]');
+    if (!card) return;
+    event.preventDefault();
+    const album = albums[Number(card.dataset.record)], x = event.clientX, y = event.clientY;
+    showCtx(x, y, menuFor(album.tracks, { x, y, album: true, cover: album }));
+  });
+  viewport.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    drag = { id: event.pointerId, x: event.clientX, offset: 0, active: false };
+  });
+  viewport.addEventListener('pointermove', event => {
+    if (drag?.id !== event.pointerId || !event.buttons) return;
+    const distance = event.clientX - drag.x;
+    if (!drag.active && Math.abs(distance) < 7) return;
+    if (!drag.active) {
+      drag.active = true;
+      animation?.cancel();
+      viewport.setPointerCapture(event.pointerId);
+      viewport.focus({ preventScroll: true });
+    }
+    const step = slots.get(index).offsetWidth;
+    const edge = (index === 0 && distance > 0) || (index === albums.length - 1 && distance < 0);
+    drag.offset = Math.max(-step, Math.min(step, distance * (edge ? .24 : 1)));
+    track.style.transform = 'translateX(' + drag.offset + 'px)';
+  });
+  function finishDrag(event) {
+    if (drag?.id !== event.pointerId) return;
+    const { active, offset } = drag;
+    drag = null;
+    if (!active) return;
+    blockClick = performance.now() + 260;
+    const next = event.type === 'pointerup' && Math.abs(offset) > 35 ? index - Math.sign(offset) : index;
+    move(next, offset);
+  }
+  viewport.addEventListener('pointerup', finishDrag);
+  viewport.addEventListener('pointercancel', finishDrag);
+  viewport.addEventListener('lostpointercapture', finishDrag);
+  viewport.addEventListener('wheel', event => {
+    const distance = event.shiftKey ? event.deltaX || event.deltaY : event.deltaX;
+    if (Math.abs(distance) < 10 || (!event.shiftKey && Math.abs(distance) < Math.abs(event.deltaY))) return;
+    event.preventDefault();
+    if (performance.now() - movedOnWheel < 180) return;
+    movedOnWheel = performance.now();
+    move(index + Math.sign(distance));
+  }, { passive: false });
+  back.addEventListener('click', () => {
+    move(index - 1);
+    if (back.disabled) viewport.focus({ preventScroll: true });
+  });
+  forward.addEventListener('click', () => {
+    move(index + 1);
+    if (forward.disabled) viewport.focus({ preventScroll: true });
+  });
+  draw();
+}
+
 function render() {
   clearTimeout(searchTimer);
+  $('#grid').classList.remove('records-view', 'square-albums');
   if (!scope.artist) rank = false;
   const s = $('#q').value.trim().toLowerCase(), gen = (t) => t.genre || 'Sem gênero';
   const all = !s && !scope.artist && !scope.genre;
@@ -553,7 +707,14 @@ function render() {
       return `<div class="card${lvl === 'artist' && phOn ? ' art' : ''}" data-i="${i}"><div class="cv"></div><b>${esc(title)}</b><i>${esc(sub)}</i>${stars}</div>`;
     };
     const special = mode === 'playlists' || (scope.artist && mode === 'artists' && (rank || ghostOn));
-    if (gs.length > 120 && !special) gridWindow.mount(libraryKey(), gs.length, makeCard);
+    const albumGrid = !lvl && mode !== 'playlists';
+    const layout = albumLayout();
+    $('#grid').classList.toggle('square-albums', albumGrid && layout === 'square');
+    if (albumGrid && !special && layout === 'records' && gs.length) {
+      gridWindow.clear();
+      $('#grid').querySelectorAll('.cv').forEach(cover => lazy.unobserve(cover));
+      renderRecordBrowser(gs);
+    } else if (gs.length > 120 && !special) gridWindow.mount(libraryKey(), gs.length, makeCard);
     else {
       gridWindow.clear();
       $('#grid').querySelectorAll('.cv').forEach(cover => lazy.unobserve(cover));
@@ -943,6 +1104,7 @@ function gearHtml() {
     '<p class="settings-section">Conta</p><div class="pr"><button class="lnk" data-act="account">Conta Cobre…</button></div>' +
     '<p class="settings-section">Aparência</p><p class="mu">Tema</p><select id="thsel">' + opts([['dark', 'Escuro'], ['light', 'Claro'], ['system', 'Seguir o Windows']], window.cobreTheme ? cobreTheme.get() : 'dark') + '</select>' +
     '<p class="mu">Tamanho da interface <span id="zv">' + z + '%</span></p><input type="range" id="zs" min="80" max="140" step="5" value="' + z + '">' +
+    '<p class="mu">Visual dos álbuns</p><select id="album-layout">' + opts(albumLayouts, albumLayout()) + '</select>' +
     '<p class="mu">Visualização da capa</p><select id="vzsel">' + opts(VZ.map((k) => [k, VN[k]]), vz) + '</select>' +
     '<p class="mu">Cor de destaque</p><div class="pr">' + accents + '</div>' +
     '<p class="settings-section">Biblioteca</p><label class="net"><input type="checkbox" id="netc"' + (net ? ' checked' : '') + '> Buscar capas e fotos ausentes online</label>' +
@@ -1002,7 +1164,8 @@ $('#pop').oninput = (e) => {
 };
 $('#pop').onchange = (e) => {
   const t = e.target, K = { ftr: 'tr', fcf: 'cf', fhp: 'hp', flp: 'lp', frate: 'rate', fcrk: 'crk', fvu: 'vu' };
-  if (t.id === 'vzsel') setViz(t.value);
+  if (t.id === 'album-layout') { localStorage.albumLayout = t.value; render(); }
+  else if (t.id === 'vzsel') setViz(t.value);
   else if (t.id === 'thsel') { if (window.cobreTheme) cobreTheme.set(t.value); }
   else if (t.id === 'netc') { net = t.checked; localStorage.net = net ? '1' : '0'; covs.clear(); phs.clear(); }
   else if (t.id === 'hrc') { hrOn = t.checked; localStorage.hr = hrOn ? '1' : '0'; render(); }

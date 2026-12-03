@@ -170,7 +170,7 @@
   // cada categoria: ícone, frase de apoio e grupos (título + seletores que puxam as linhas para dentro, na ordem)
   const CAT = {
     'Aparência': { icon: 'pal', sub: 'Tema, cor de destaque e o jeito da tela Tocando agora.',
-      groups: [['Tema', ['#thsel']], ['Cor de destaque', ['[data-acc]']], ['Interface', ['#zs']], ['Tocando agora', ['#vzsel', '#skst', '#clkc', '#vu2c']]] },
+      groups: [['Tema', ['#thsel']], ['Cor de destaque', ['[data-acc]']], ['Interface', ['#zs']], ['Biblioteca', ['#album-layout']], ['Tocando agora', ['#vzsel', '#skst', '#clkc', '#vu2c']]] },
     'Biblioteca': { icon: 'album', sub: 'Capas, fotos e selos da sua coleção.',
       groups: [['Da internet', ['#netc', '#phc']], ['Exibição', ['#hrc']], ['Capas', ['[data-act="covreset"]']]] },
     'Letras': { icon: 'lyr', sub: 'Onde buscar a letra e como ela aparece.',
@@ -199,6 +199,7 @@
   };
   const DESC = {
     zs: 'Aumenta ou diminui textos e controles.',
+    'album-layout': 'Escolha o formato das capas ou navegue pelos discos na horizontal.',
     vzsel: 'O que aparece no lugar da capa na tela Tocando agora.',
     skst: 'Como a barra de progresso é desenhada.',
     netc: 'Usa MusicBrainz, Cover Art Archive e Deezer quando o arquivo não traz capa.',
@@ -213,6 +214,9 @@
   const themeArt = (v) => `<span class="th-prev th-${v === 'light' ? 'light' : 'dark'}${v === 'system' ? ' th-system' : ''}">${MINI}${v === 'system' ? `<span class="th-light th-cut">${MINI}</span>` : ''}</span>`;
   // desenhos dos blocos (visualização da capa e barra de tempo); .tf = destaque, .ta = trilho
   const ART = {
+    round: '<circle cx="16" cy="16" r="6"/><circle class="tf" cx="32" cy="16" r="6"/>',
+    square: '<rect x="10" y="10" width="12" height="12" rx="2"/><rect class="tf" x="26" y="10" width="12" height="12" rx="2"/>',
+    records: '<circle class="ta" cx="29" cy="16" r="8"/><rect class="tf" x="13" y="8" width="16" height="16" rx="2"/>',
     cover: '<rect x="13" y="4" width="22" height="24" rx="4"/><path class="ta" d="M17 9l4-3"/>',
     vinyl: '<circle cx="24" cy="16" r="12"/><circle class="ta" cx="24" cy="16" r="8"/><circle class="tf" cx="24" cy="16" r="3"/>',
     vu: '<path d="M10 25a14 14 0 0128 0"/><path class="tf" d="M24 25l7-10"/>',
@@ -239,6 +243,18 @@
       $('.ch-name span', b).textContent = o.textContent;
       b.onclick = () => { if (s.value === o.value) return; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); sync(); };
       g.append(b);
+    });
+    g.addEventListener('keydown', (event) => {
+      const buttons = $$('[role=radio]', g);
+      const i = buttons.indexOf(event.target);
+      if (i < 0) return;
+      const dir = ['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 :
+        ['ArrowUp', 'ArrowLeft'].includes(event.key) ? -1 : 0;
+      if (!dir) return;
+      event.preventDefault();
+      const next = buttons[(i + dir + buttons.length) % buttons.length];
+      next.click();
+      next.focus();
     });
     s.classList.add('seg-src'); s.addEventListener('change', sync); s.after(g); sync();
   }
@@ -412,7 +428,7 @@
       if ($('[data-acc]', r)) buildAccent(r);
       const th = $('#thsel', r);
       if (th) { choices(th, 'th-cards', themeArt); $('.prow-l', r)?.remove(); r.className = 'prow stack bare'; }
-      for (const id of ['#vzsel', '#skst']) { const s = $(id, r); if (s) { describe(r); r.classList.add('stack'); choices(s, 'tiles', tileArt); } }
+      for (const id of ['#album-layout', '#vzsel', '#skst']) { const s = $(id, r); if (s) { describe(r); r.classList.add('stack'); choices(s, 'tiles', tileArt); } }
       describe(r);
       out.push(r);
     }
