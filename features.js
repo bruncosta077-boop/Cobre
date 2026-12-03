@@ -825,10 +825,26 @@ async function editAlbumDlg(g) {
       esc([location(t.disc, t.number), t.title, t.artist].filter(Boolean).join(' · ')) + '</option>').join('');
     panel.innerHTML = '<div class="repair-preview">' + tracks.map((t, i) =>
       '<label><span>' + esc([location(t.disc, t.no), t.title].filter(Boolean).join(' · ')) + '</span>' +
-      '<select data-track="' + i + '"><option value="">Deixar como está</option>' + options + '</select></label>').join('') + '</div>';
+      '<select data-track="' + i + '"></select></label>').join('') + '</div>';
+    const skip = '<option value="">Deixar como está</option>';
     for (const select of panel.querySelectorAll('select[data-track]')) {
       const index = Number(select.dataset.track);
-      select.value = assignments[index] ?? '';
+      function compact() {
+        const pick = assignments[index];
+        const track = preview?.tracks[pick];
+        select.replaceChildren(new Option('Deixar como está', ''));
+        if (track) {
+          const label = [location(track.disc, track.number), track.title, track.artist].filter(Boolean).join(' · ');
+          select.add(new Option(label, String(pick), true, true));
+        }
+      }
+      compact();
+      select.onfocus = () => {
+        select.innerHTML = skip + options;
+        select.value = assignments[index] ?? '';
+        syncAssignments();
+      };
+      select.onblur = compact;
       select.onchange = () => {
         if (select.value === '') delete assignments[index];
         else assignments[index] = Number(select.value);

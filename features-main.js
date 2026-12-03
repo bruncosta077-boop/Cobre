@@ -588,6 +588,17 @@ module.exports = function (X) {
       }));
       const albumIds = [...new Set(samples.map(({ tags }) => repair.id(tags.musicbrainz_albumid)).filter(Boolean))];
       const candidates = new Map();
+      let searchUnavailable = false;
+      async function searchRows(entity, query, limit) {
+        if (searchUnavailable) return [];
+        try {
+          const result = await requestRepairMetadata(entity + '/?query=' + encodeURIComponent(query) + '&limit=' + limit + '&fmt=json');
+          return result[entity === 'release' ? 'releases' : 'recordings'] || [];
+        } catch {
+          searchUnavailable = true;
+          return [];
+        }
+      }
       function add(row, weight, sample) {
         const edition = repair.editionSummary(row);
         if (!edition) return;
@@ -606,11 +617,9 @@ module.exports = function (X) {
       if (title.trim()) {
         const text = 'release:' + repair.quote(title);
         const query = artist.trim() ? text + ' AND artistname:' + repair.quote(artist) : text;
-        const direct = await requestRepairMetadata('release/?query=' + encodeURIComponent(query) + '&limit=20&fmt=json');
-        for (const row of direct.releases || []) add(row, 25 + (row.score || 0) / 10);
+        for (const row of await searchRows('release', query, 20)) add(row, 25 + (row.score || 0) / 10);
         if (!candidates.size && artist.trim()) {
-          const byTitle = await requestRepairMetadata('release/?query=' + encodeURIComponent(text) + '&limit=16&fmt=json');
-          for (const row of byTitle.releases || []) add(row, 18 + (row.score || 0) / 10);
+          for (const row of await searchRows('release', text, 16)) add(row, 18 + (row.score || 0) / 10);
         }
       }
       if (![...candidates.values()].some((candidate) => candidate.score >= 85)) {
@@ -623,8 +632,7 @@ module.exports = function (X) {
           const length = Math.round((file.dur || 0) * 1000);
           const query = recording ? 'rid:' + recording : 'recording:' + repair.quote(hint) +
             (length >= 30_000 ? ' AND dur:[' + (length - 4000) + ' TO ' + (length + 4000) + ']' : '');
-          const data = await requestRepairMetadata('recording/?query=' + encodeURIComponent(query) + '&limit=10&fmt=json');
-          for (const row of data.recordings || []) {
+          for (const row of await searchRows('recording', query, 10)) {
             if (recording ? repair.id(row.id) !== recording : repair.key(row.title) !== hint &&
                 repair.key(row.title) !== repair.trackHint(file.title)) continue;
             if (length && row.length && Math.abs(row.length - length) > 4000) continue;
@@ -634,7 +642,7 @@ module.exports = function (X) {
       }
       const items = [...candidates.values()].sort((a, b) => b.score + 28 * b.matches.size - a.score - 28 * a.matches.size)
         .slice(0, 12).map(({ edition, matches }) => ({ ...edition, hints: matches.size }));
-      return { items };
+      return { items, ...(searchUnavailable && !items.length ? { error: 'O MusicBrainz está temporariamente indisponível.' } : {}) };
     } catch (error) { return { items: [], error: error.message }; }
   });
   ipcMain.handle('albumRepairPreview', async (event, ids, editionId) => {
