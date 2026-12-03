@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.27.0 — revisão de metadados por edição
+
+- Em Corrigir metadados, escolha uma edição do MusicBrainz e confira títulos, artistas, discos e números. A busca também aceita o link da edição e usa IDs já gravados em alguns arquivos.
+- Confirme ou ajuste as associações e deixe as faixas ambíguas de fora. A fila pode reordenar as faixas corrigidas que ainda vão tocar.
+- As correções ficam no Cobre e aparecem na biblioteca compartilhada. Os arquivos de áudio são preservados.
+
 ## 3.26.0 — troca de aparelho pelo Cobre Connect
 
 - Em Conexões, use Enviar ou Trazer para mover a fila e a posição entre aparelhos ligados à mesma biblioteca.

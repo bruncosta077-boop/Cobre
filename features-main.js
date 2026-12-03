@@ -8,8 +8,9 @@ const { pipeline } = require('stream');
 const parseByteRange = require('./byte-range');
 const { createHostGrantAuthorizer } = require('./host-grant-access');
 const { publicLibraryTrack } = require('./desktop-library-api');
+const repair = require('./album-repair');
 module.exports = function (X) {
-  const { app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin, H } = X;
+  const { app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin, fromPlayer, H } = X;
   const { fetchOnline, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB } = H;
   const ud = (f) => path.join(app.getPath('userData'), f);
   const readJ = (f, d) => { try { return JSON.parse(fs.readFileSync(ud(f), 'utf8')); } catch { return d; } };
@@ -281,7 +282,8 @@ module.exports = function (X) {
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
     if (rt?.stamp !== stamp) {
       const stored = stamp ? JSON.parse(fs.readFileSync(LIB(), 'utf8')).tracks || [] : [];
-      const tracks = stored.map((t, index) => ({ ...t, id: t.id ?? index }));
+      const overrides = readJ('overrides.json', {});
+      const tracks = stored.map((t, index) => ({ ...repair.overlayTrackMetadata(t, overrides[t.path]), id: t.id ?? index }));
       rt = { stamp, tracks, byId: new Map(tracks.map(t => [t.id, t])), byPath: new Map(tracks.map(t => [t.path, t.id])) };
     }
     return rt;
@@ -539,20 +541,130 @@ module.exports = function (X) {
   });
   // ---------- correção de informações do álbum, faixas bônus
   ipcMain.handle('ovLoad', () => readJ('overrides.json', {}));
-  ipcMain.on('ovSave', (_e, v) => writeJ('overrides.json', v));
-  ipcMain.handle('bonusLoad', () => readJ('bonus.json', {}));
-  ipcMain.on('bonusSave', (_e, v) => writeJ('bonus.json', v));
-  ipcMain.handle('mbInfo', async (_e, artist, album) => {
+  ipcMain.on('ovSave', (_e, v) => { writeJ('overrides.json', v); rt = null; });
+  ipcMain.handle('albumRepairCommit', async (event, overrides) => {
+    if (!fromPlayer(event) || !overrides || typeof overrides !== 'object' || Array.isArray(overrides)) return false;
+    const file = ud('overrides.json');
+    const tmp = file + '.' + crypto.randomUUID();
     try {
-      const q = encodeURIComponent(`releasegroup:"${cl(album)}" AND artist:"${cl(artist)}"`);
-      const r = await queued(() => fetchOnline(`https://musicbrainz.org/ws/2/release-group/?query=${q}&limit=3&fmt=json`, { headers: UA }));
-      const g = ((await r.json())['release-groups'] || [])[0];
-      if (!g) return null;
-      let genre = '';
-      try { const r2 = await queued(() => fetchOnline(`https://musicbrainz.org/ws/2/release-group/${g.id}?inc=genres+tags&fmt=json`, { headers: UA })); const j = await r2.json(); genre = ((j.genres || [])[0] || (j.tags || [])[0] || {}).name || ''; } catch {}
-      return { album: g.title, artist: ((g['artist-credit'] || [])[0] || {}).name || artist, year: +(g['first-release-date'] || '').slice(0, 4) || 0, genre: genre ? genre.replace(/\b\w/g, (c) => c.toUpperCase()) : '' };
+      await fs.promises.writeFile(tmp, JSON.stringify(overrides, null, 2), { flag: 'wx' });
+      await fs.promises.rename(tmp, file);
+      rt = null;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      await fs.promises.rm(tmp, { force: true }).catch(() => {});
+    }
+  });
+
+  const requestRepairMetadata = (endpoint) => queued(async () => {
+    const response = await fetchOnline('https://musicbrainz.org/ws/2/' + endpoint,
+      { headers: UA, signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) throw Error('O MusicBrainz está indisponível ou não encontrou esta edição.');
+    return response.json();
+  });
+  const fetchRepairEdition = (id) => requestRepairMetadata('release/' + id + '?inc=artist-credits+recordings+release-groups&fmt=json');
+  const repairFiles = (ids) => {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 400 || new Set(ids).size !== ids.length) return [];
+    const { byId } = rtracks();
+    const files = ids.map((id) => byId.get(id));
+    return files.every(Boolean) ? files : [];
+  };
+  ipcMain.handle('albumRepairSearch', async (event, ids, title, artist) => {
+    if (!fromPlayer(event) || typeof title !== 'string' || typeof artist !== 'string') return { items: [] };
+    const files = repairFiles(ids);
+    if (!files.length) return { items: [], error: 'Abra um álbum com até 400 faixas.' };
+    const exact = repair.releaseId(title);
+    const names = [files[0], files[Math.floor(files.length / 2)], files.at(-1)];
+    try {
+      if (exact) {
+        const edition = repair.editionSummary(await fetchRepairEdition(exact));
+        return { items: edition ? [edition] : [] };
+      }
+      const samples = await Promise.all([...new Set(names)].map(async (file) => {
+        try { return { file, tags: (await mm.parseFile(file.path, { skipCovers: true })).common }; }
+        catch { return { file, tags: {} }; }
+      }));
+      const albumIds = [...new Set(samples.map(({ tags }) => repair.id(tags.musicbrainz_albumid)).filter(Boolean))];
+      const candidates = new Map();
+      function add(row, weight, sample) {
+        const edition = repair.editionSummary(row);
+        if (!edition) return;
+        const previous = candidates.get(edition.id);
+        const matches = previous?.matches || new Set();
+        if (sample) matches.add(sample);
+        const score = weight + (repair.key(edition.title) === repair.key(title) ? 30 : 0) +
+          (artist.trim() && repair.key(edition.artist) === repair.key(artist) ? 24 : 0) + (edition.count === files.length ? 15 : 0);
+        const best = !previous || score > previous.score || (!previous.edition.count && edition.count) ? edition : previous.edition;
+        candidates.set(edition.id, { edition: best, score: Math.max(previous?.score || 0, score), matches });
+      }
+      if (albumIds.length === 1) {
+        const tagged = await fetchRepairEdition(albumIds[0]).catch(() => null);
+        if (tagged) add(tagged, 105);
+      }
+      if (title.trim()) {
+        const text = 'release:' + repair.quote(title);
+        const query = artist.trim() ? text + ' AND artistname:' + repair.quote(artist) : text;
+        const direct = await requestRepairMetadata('release/?query=' + encodeURIComponent(query) + '&limit=20&fmt=json');
+        for (const row of direct.releases || []) add(row, 25 + (row.score || 0) / 10);
+        if (!candidates.size && artist.trim()) {
+          const byTitle = await requestRepairMetadata('release/?query=' + encodeURIComponent(text) + '&limit=16&fmt=json');
+          for (const row of byTitle.releases || []) add(row, 18 + (row.score || 0) / 10);
+        }
+      }
+      if (![...candidates.values()].some((candidate) => candidate.score >= 85)) {
+        const usedHints = new Set();
+        for (const { file, tags } of samples) {
+          const recording = repair.id(tags.musicbrainz_recordingid);
+          const hint = repair.trackHint(path.basename(file.path, path.extname(file.path))) || repair.trackHint(file.title);
+          if ((!recording && hint.length < 4) || usedHints.has(recording || hint)) continue;
+          usedHints.add(recording || hint);
+          const length = Math.round((file.dur || 0) * 1000);
+          const query = recording ? 'rid:' + recording : 'recording:' + repair.quote(hint) +
+            (length >= 30_000 ? ' AND dur:[' + (length - 4000) + ' TO ' + (length + 4000) + ']' : '');
+          const data = await requestRepairMetadata('recording/?query=' + encodeURIComponent(query) + '&limit=10&fmt=json');
+          for (const row of data.recordings || []) {
+            if (recording ? repair.id(row.id) !== recording : repair.key(row.title) !== hint &&
+                repair.key(row.title) !== repair.trackHint(file.title)) continue;
+            if (length && row.length && Math.abs(row.length - length) > 4000) continue;
+            for (const release of (row.releases || []).slice(0, 18)) add(release, 16, file.id + 1);
+          }
+        }
+      }
+      const items = [...candidates.values()].sort((a, b) => b.score + 28 * b.matches.size - a.score - 28 * a.matches.size)
+        .slice(0, 12).map(({ edition, matches }) => ({ ...edition, hints: matches.size }));
+      return { items };
+    } catch (error) { return { items: [], error: error.message }; }
+  });
+  ipcMain.handle('albumRepairPreview', async (event, ids, editionId) => {
+    const id = repair.id(editionId);
+    if (!fromPlayer(event) || !id) return null;
+    const files = repairFiles(ids);
+    if (!files.length) return null;
+    try {
+      const data = await fetchRepairEdition(id);
+      const edition = repair.editionSummary(data);
+      const tracks = repair.editionTracks(data);
+      if (!edition || !tracks.length || tracks.length > 500) return null;
+      const source = files.map((file) => ({ title: file.title, fileName: path.basename(file.path, path.extname(file.path)),
+          lengthMs: Math.round((file.dur || 0) * 1000), disc: file.disc, number: file.no }));
+      let assignments = repair.matchEdition(source, tracks);
+      const missing = source.map((_, index) => index).filter((index) => !Object.hasOwn(assignments, index)).slice(0, 24);
+      for (let offset = 0; offset < missing.length; offset += 4) {
+        await Promise.all(missing.slice(offset, offset + 4).map(async (index) => {
+          try {
+            const tags = (await mm.parseFile(files[index].path, { skipCovers: true })).common;
+            source[index].recordingId = repair.id(tags.musicbrainz_recordingid);
+          } catch {}
+        }));
+      }
+      if (missing.length) assignments = repair.matchEdition(source, tracks);
+      return { edition, tracks, assignments };
     } catch { return null; }
   });
+  ipcMain.handle('bonusLoad', () => readJ('bonus.json', {}));
+  ipcMain.on('bonusSave', (_e, v) => writeJ('bonus.json', v));
   app.whenReady().then(() => { if (readJ('remote.json', {}).on) startRemote(); });
   app.on('before-quit', () => { stopDiscovery(); if (bonjour) { try { bonjour.destroy(); } catch {} bonjour = null; } });
   return { isRemoteActive: () => Boolean(srv), refreshDiscovery };

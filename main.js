@@ -377,7 +377,7 @@ ipcMain.handle('lyrics', async (_e, p, meta, net) => {
 });
 
 const CDIR = () => path.join(app.getPath('userData'), 'covers');
-const UA = { 'User-Agent': 'PlayerDeMusica/1.1 (uso pessoal)' };
+const UA = { 'User-Agent': 'CobreDesktop/' + app.getVersion() + ' (https://github.com/bruncosta077-boop/Cobre)' };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let chain = Promise.resolve();
 const queued = (fn) => { const p = chain.then(fn); chain = p.catch(() => {}).then(() => wait(1100)); return p; };
@@ -671,7 +671,7 @@ app.on('window-all-closed', () => { if (win) app.quit(); });
 let cobreFeatures = {}, cobreIdentity = {};
 try { cobreIdentity = require('./cobre-id-main').init({ app, ipcMain, BrowserWindow, safeStorage, version: app.getVersion(), fromPlayer, remoteHostActive: () => Boolean(cobreFeatures.isRemoteActive?.()), remoteIdentityChanged: () => cobreFeatures.refreshDiscovery?.() }) || {}; } catch (e) { console.error('cobre-id', e); }
 try {
-  cobreFeatures = require('./features-main')({ app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin: () => win, authorizeHostGrant: (token) => cobreIdentity.validateHostGrant?.(token), H: { fetchOnline, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB, mediaUrl } }) || {};
+  cobreFeatures = require('./features-main')({ app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin: () => win, fromPlayer, authorizeHostGrant: (token) => cobreIdentity.validateHostGrant?.(token), H: { fetchOnline, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB, mediaUrl } }) || {};
 } catch (e) { console.error('features-main', e); }
 try { require('./update-main')({ app, ipcMain, getWin: () => win }); } catch (e) { console.error('cobre-updater', e); }
 

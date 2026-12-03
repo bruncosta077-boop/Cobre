@@ -1338,7 +1338,7 @@ function addQueue(tracks, next) {
   if (next) q.splice(pos + 1, 0, ...tracks); else q.push(...tracks);
   mark(); toast(next ? 'Vai tocar a seguir' : 'Adicionada à fila');
 }
-function openAlbumOf(t) { const g = albums().find((x) => x.artist === t.artist && x.album === t.album); if (g) openAlbum(g); }
+function openAlbumOf(t) { const g = albums().find((x) => x.key === albumGroupKey(t)); if (g) openAlbum(g); }
 const newPlaylist = (name) => { const p = { id: 'p' + Date.now(), name, paths: [] }; pls.push(p); savePls(); return p; };
 function plAdd(p, tracks) {
   const have = new Set(p.paths); let n = 0;

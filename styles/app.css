@@ -667,6 +667,11 @@ body:has(#play[aria-label="Pausar"]) .row.cur .n::before{animation:bars 1.1s var
 .cbox label{font-size:var(--fs-meta);color:var(--muted);display:flex;flex-direction:column;gap:6px}
 .cbox label.chk{flex-direction:row;gap:10px;align-items:center;color:var(--text);font-size:var(--fs-small)}
 .cbox label.chk input{width:30px}
+#ea-results:not(:empty){display:grid;gap:5px}
+#ea-results .lnk{text-align:left;white-space:normal}
+.repair-preview{display:grid;gap:8px;max-height:260px;overflow:auto;padding-right:5px}
+.repair-preview label span{overflow-wrap:anywhere}
+.cbox #ea-order-row[hidden]{display:none}
 .cbtn{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
 .cbtn button{border-radius:var(--r-pill);padding:9px 18px;border:1px solid var(--track);color:var(--text);font-weight:500;font-size:var(--fs-small)}
 .cbtn button:hover{background:var(--hover)}

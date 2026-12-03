@@ -787,27 +787,149 @@ function toggleBonus(g) {
   localStorage.bhide = JSON.stringify(bonusHide); render();
 }
 async function editAlbumDlg(g) {
-  const html = `<div class="fr"><label>Álbum<input id="ea1" value="${esc(g.album)}"></label><label>Artista<input id="ea2" value="${esc(g.artist)}"></label><label>Ano<input id="ea3" type="number" value="${g.year || ''}"></label><label>Gênero<input id="ea4" value="${esc(g.genre || '')}"></label></div><div class="pr"><button class="lnk" id="eas">Sugerir pela internet</button></div><p class="mu" id="eam">As mudanças valem só dentro do Cobre: os arquivos não são alterados.</p>`;
-  const p = dlg({ title: 'Editar informações do álbum', html, read: () => ({ album: $('#ea1').value.trim(), artist: $('#ea2').value.trim(), year: +$('#ea3').value || 0, genre: $('#ea4').value.trim() }), buttons: [{ label: 'Cancelar', v: false }, { label: 'Restaurar originais', v: 'reset' }, { label: 'Salvar', v: true }] });
-  $('#eas').onclick = async () => {
-    $('#eam').textContent = 'Procurando…';
-    const r = await api.ipc.invoke('mbInfo', g.artist, g.album);
-    if (r) { $('#ea1').value = r.album; $('#ea2').value = r.artist; $('#ea3').value = r.year || ''; $('#ea4').value = r.genre || ''; $('#eam').textContent = 'Sugestão do MusicBrainz. Confira antes de salvar.'; }
-    else $('#eam').textContent = 'Não encontrei sugestão para este álbum.';
+  const tracks = g._all || g.tracks;
+  let preview = null, assignments = {}, lastRequest = 0;
+  const location = (disc, number) => disc ? 'Disco ' + disc + ' · ' + (number || '–') : (number || '–');
+  const html = '<div class="fr"><label>Álbum ou link do MusicBrainz<input id="ea1" value="' + esc(g.album) + '"></label>' +
+    '<label>Artista do álbum<input id="ea2" value="' + esc(g.artist) + '"></label>' +
+    '<label>Ano<input id="ea3" type="number" min="0" max="9999" value="' + (g.year || '') + '"></label>' +
+    '<label>Gênero<input id="ea4" value="' + esc(g.genre || '') + '"></label></div>' +
+    '<div class="pr"><button class="lnk" id="eas">Buscar edição</button></div><p class="mu" id="eam" role="status">As correções ficam na biblioteca do Cobre.</p>' +
+    '<div id="ea-results"></div><div id="ea-preview"></div><label class="chk" id="ea-order-row" hidden><input type="checkbox" id="ea-order" checked>Ordenar as próximas faixas corrigidas na fila</label>';
+  const done = dlg({ title: 'Corrigir metadados', html, read: () => ({
+    album: $('#ea1').value.trim().slice(0, 512), albumArtist: $('#ea2').value.trim().slice(0, 512),
+    year: Math.max(0, Math.min(9999, Math.trunc(+$('#ea3').value || 0))), genre: $('#ea4').value.trim().slice(0, 512),
+    reorder: $('#ea-order').checked,
+  }), buttons: [{ label: 'Cancelar', v: false }, { label: 'Restaurar originais', v: 'reset' }, { label: 'Salvar', v: true }] });
+  const results = $('#ea-results'), panel = $('#ea-preview'), status = $('#eam'), search = $('#eas');
+  const save = $('#cbox').querySelector('[data-b="2"]');
+  const active = () => results.isConnected && !$('#cfm').hidden;
+  const ids = tracks.map((t) => t.id);
+  const clearPreview = () => {
+    preview = null; assignments = {}; panel.replaceChildren(); $('#ea-order-row').hidden = true;
   };
-  const r = await p;
-  if (!r.v) return;
-  const all = g._all || g.tracks, oldKey = rk(g);
-  if (r.v === 'reset') all.forEach((t) => { delete ovMap[t.path]; if (t._orig) { Object.assign(t, t._orig); t._ov = false; } });
-  else {
-    const d = r.data;
-    if (!d.album) { toast('O nome do álbum não pode ficar vazio'); return; }
-    all.forEach((t) => { ovMap[t.path] = { album: d.album, artist: d.artist || t.artist, year: d.year, genre: d.genre }; if (!t._orig) t._orig = origOf(t); Object.assign(t, ovMap[t.path]); t._ov = true; });
+  const syncAssignments = () => {
+    const owners = new Map(Object.entries(assignments).map(([file, target]) => [target, Number(file)]));
+    for (const select of panel.querySelectorAll('select[data-track]')) {
+      const index = Number(select.dataset.track);
+      for (const option of select.options) {
+        const owner = option.value ? owners.get(Number(option.value)) : undefined;
+        option.disabled = owner !== undefined && owner !== index;
+      }
+    }
+    status.textContent = Object.keys(assignments).length + ' de ' + tracks.length + ' faixas associadas. Confira antes de salvar.';
+    save.disabled = !Object.keys(assignments).length;
+  };
+  const showPreview = () => {
+    const options = preview.tracks.map((t, i) => '<option value="' + i + '">' +
+      esc([location(t.disc, t.number), t.title, t.artist].filter(Boolean).join(' · ')) + '</option>').join('');
+    panel.innerHTML = '<div class="repair-preview">' + tracks.map((t, i) =>
+      '<label><span>' + esc([location(t.disc, t.no), t.title].filter(Boolean).join(' · ')) + '</span>' +
+      '<select data-track="' + i + '"><option value="">Deixar como está</option>' + options + '</select></label>').join('') + '</div>';
+    for (const select of panel.querySelectorAll('select[data-track]')) {
+      const index = Number(select.dataset.track);
+      select.value = assignments[index] ?? '';
+      select.onchange = () => {
+        if (select.value === '') delete assignments[index];
+        else assignments[index] = Number(select.value);
+        syncAssignments();
+      };
+    }
+    $('#ea-order-row').hidden = false;
+    syncAssignments();
+  };
+  async function loadEdition(edition) {
+    const loading = ++lastRequest;
+    search.disabled = true; save.disabled = true;
+    clearPreview(); status.textContent = 'Lendo a lista de faixas…';
+    try {
+      const answer = await api.ipc.invoke('albumRepairPreview', ids, edition.id);
+      if (!active() || loading !== lastRequest) return;
+      if (!answer) { status.textContent = 'Não consegui carregar as faixas desta edição.'; return; }
+      preview = answer; assignments = { ...preview.assignments };
+      $('#ea1').value = preview.edition.title;
+      if (preview.edition.artist) $('#ea2').value = preview.edition.artist;
+      if (preview.edition.year) $('#ea3').value = preview.edition.year;
+      showPreview();
+    } catch {
+      if (active() && loading === lastRequest) status.textContent = 'Não consegui carregar esta edição.';
+    } finally {
+      if (active() && loading === lastRequest) { search.disabled = false; if (!preview) save.disabled = false; }
+    }
   }
-  api.ipc.send('ovSave', ovMap);
-  albCache.lib = null;
-  const ng = albums().find((x) => x.tracks.includes(all[0]));
-  if (ng && rk(ng) !== oldKey && revs[oldKey] && !revs[rk(ng)]) { revs[rk(ng)] = revs[oldKey]; delete revs[oldKey]; saveRevs(); }
+  search.onclick = async () => {
+    const term = $('#ea1').value.trim(), artist = $('#ea2').value.trim();
+    const request = ++lastRequest;
+    clearPreview(); results.replaceChildren();
+    search.disabled = true; save.disabled = true; status.textContent = 'Procurando edições…';
+    try {
+      const found = await api.ipc.invoke('albumRepairSearch', ids, term, artist);
+      if (!active() || request !== lastRequest) return;
+      status.textContent = found.error || (found.items.length ? 'Selecione a edição para comparar as faixas.' : 'Nenhuma edição encontrada.');
+      for (const edition of found.items) {
+        const button = document.createElement('button');
+        button.className = 'lnk';
+        button.textContent = [edition.title, edition.artist, edition.date, edition.country, edition.format,
+          edition.count ? edition.count + ' faixas' : '', edition.hints ? edition.hints + ' correspondências' : ''].filter(Boolean).join(' · ');
+        button.onclick = () => { if (!search.disabled) void loadEdition(edition); };
+        results.append(button);
+      }
+    } catch {
+      if (active() && request === lastRequest) status.textContent = 'Não consegui consultar o MusicBrainz.';
+    } finally {
+      if (active() && request === lastRequest) { search.disabled = false; save.disabled = false; }
+    }
+  };
+
+  const result = await done;
+  if (!result.v) return;
+  const next = { ...ovMap }, changed = [], oldKey = rk(g);
+  if (result.v === 'reset') {
+    for (const track of tracks) {
+      if (!Object.hasOwn(next, track.path)) continue;
+      delete next[track.path];
+      changed.push(track);
+    }
+  } else {
+    const { album, albumArtist, year, genre } = result.data;
+    if (!album || /^https:\/\/musicbrainz\.org\//i.test(album)) {
+      toast('Escolha uma edição ou informe o nome do álbum.');
+      return;
+    }
+    for (const [index, track] of tracks.entries()) {
+      const match = preview?.tracks[assignments[index]];
+      if (preview && !match) continue;
+      next[track.path] = { ...next[track.path], album, albumArtist: albumArtist || track.albumArtist || track.artist,
+        year: year || track.year, genre };
+      if (match) Object.assign(next[track.path], { title: match.title, artist: match.artist || track.artist, disc: match.disc, no: match.number });
+      changed.push(track);
+    }
+  }
+  if (!changed.length) return;
+  const saved = await api.ipc.invoke('albumRepairCommit', next).catch(() => false);
+  if (!saved) { toast('Não consegui salvar as correções.'); return; }
+  ovMap = next;
+  for (const track of changed) {
+    if (!track._orig) track._orig = origOf(track);
+    Object.assign(track, track._orig, next[track.path]);
+    track._ov = Object.hasOwn(next, track.path);
+  }
+  if (preview && result.v === true && result.data.reorder && !shuffle) {
+    const set = new Set(changed.map((t) => t.path));
+    const positions = q.map((t, i) => i > pos && set.has(t.path) ? i : -1).filter((i) => i >= 0);
+    const sorted = positions.map((i) => q[i]).sort(compareAlbumTracks);
+    positions.forEach((index, i) => { q[index] = sorted[i]; });
+  }
+  if (changed.includes(cur())) {
+    const t = cur();
+    $('#title').textContent = t.title;
+    $('#meta').textContent = [t.artist, t.album].filter(Boolean).join(' · ');
+  }
+  resortLib();
+  const ng = albums().find((group) => group.tracks.includes(changed[0]));
+  if (ng && rk(ng) !== oldKey && revs[oldKey] && !revs[rk(ng)]) {
+    revs[rk(ng)] = revs[oldKey]; delete revs[oldKey]; saveRevs();
+  }
   scope.album = ng || null; render(); toast('Informações do álbum atualizadas');
 }
 const _mf2 = menuFor;
@@ -815,7 +937,7 @@ menuFor = function (tracks, o = {}) {
   const items = _mf2(tracks, o), i = items.indexOf('-'), extra = [];
   if (tracks.length === 1) { const t = tracks[0], b = isBonus(t); extra.push({ label: b ? 'Desmarcar faixa bônus' : 'Marcar como faixa bônus', fn: () => { bonusMap[t.path] = !b; api.ipc.send('bonusSave', bonusMap); render(); } }); }
   if (tracks.length === 1) extra.push({ label: 'Editar informações da faixa…', fn: () => editTrackDlg(tracks[0]) });
-  if (o.cover) extra.push({ label: 'Editar informações do álbum…', fn: () => editAlbumDlg(o.cover) }, { label: 'Encarte…', fn: () => encDlg(o.cover) });
+  if (o.cover) extra.push({ label: 'Corrigir metadados…', fn: () => editAlbumDlg(o.cover) }, { label: 'Encarte…', fn: () => encDlg(o.cover) });
   items.splice(i < 0 ? items.length : i, 0, ...extra);
   return items;
 };
@@ -934,7 +1056,7 @@ FXH('remote', () => {
   });
 });
 // ---------- 9.2: fila, créditos, encarte, edição de faixa, VU clássico opcional
-const origOf = (t) => ({ title: t.title, no: t.no, artist: t.artist, album: t.album, year: t.year, genre: t.genre });
+const origOf = (t) => ({ title: t.title, no: t.no, disc: t.disc, artist: t.artist, albumArtist: t.albumArtist, album: t.album, year: t.year, genre: t.genre });
 function resortLib() { lib.sort((a, b) => (a.artist + a.album).localeCompare(b.artist + b.album) || (a.no || 0) - (b.no || 0) || a.title.localeCompare(b.title)); albCache.lib = null; }
 function setVu2(on) {
   const i = VZ.indexOf('vu2');
