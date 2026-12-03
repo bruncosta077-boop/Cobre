@@ -714,19 +714,31 @@ function showUpdateIndicator(check) {
   updateButton.title = (details.readyToInstall ? 'Instalar Cobre ' : 'Ver atualização do Cobre ') + details.version;
   updateButton.setAttribute('aria-label', updateButton.title);
 }
-async function updateDlg() {
+async function updateDlg(automaticCheck) {
   if (updateDialogOpen || updateBusy || !$('#cfm').hidden) return;
   updateDialogOpen = true;
-  try { await showUpdateDialog(); }
-  finally { updateDialogOpen = false; }
+  try {
+    if (automaticCheck) {
+      const notice = dlg({
+        title: 'Atualização disponível',
+        text: `O Cobre ${automaticCheck.data.version} já pode ser baixado.`,
+        buttons: [{ label: 'Agora não', v: false }, { label: 'Ver atualização', v: true }],
+      });
+      localStorage.cobreUpdateNoticeVersion = automaticCheck.data.version;
+      $('#cbox').querySelector('button')?.focus();
+      if (!(await notice).v) return;
+    }
+    await showUpdateDialog(automaticCheck);
+  } finally { updateDialogOpen = false; }
 }
-async function showUpdateDialog() {
-  toast('Verificando atualizações do Cobre…', true);
-  const check = await api.ipc.invoke('cobreUpdateCheck').catch((e) => ({ok:false,error:String(e.message||e)}));
-  $('#toast').hidden = true;
+async function showUpdateDialog(knownCheck) {
+  if (!knownCheck) toast('Verificando atualizações do Cobre…', true);
+  const check = knownCheck || await api.ipc.invoke('cobreUpdateCheck').catch((e) => ({ok:false,error:String(e.message||e)}));
+  if (!knownCheck) $('#toast').hidden = true;
   showUpdateIndicator(check);
   if (!check.ok) return dlg({title:'Atualizar Cobre',text:check.error||'Não consegui verificar agora.',buttons:[{label:'Fechar',v:true}]});
   const d=check.data;
+  if (d.updateAvailable || d.readyToInstall) localStorage.cobreUpdateNoticeVersion = d.version;
   if(d.readyToInstall){const go=await dlg({title:`Cobre ${d.version} pronto`,text:'A atualização já foi baixada e verificada.',buttons:[{label:'Depois',v:false},{label:'Instalar e reiniciar',v:true}]});if(go.v){const r=await api.ipc.invoke('cobreUpdateInstall').catch((e)=>({ok:false,error:String(e.message||e)}));if(!r.ok)dlg({title:'Instalação não iniciada',text:r.error,buttons:[{label:'Fechar',v:true}]});}return;}
   if(!d.updateAvailable) return dlg({title:'Cobre atualizado',text:d.current===d.version?`Você está usando a versão mais recente (${d.current}).`:`Não há atualização pública posterior. Esta cópia (${d.current}) está mais nova que a última versão publicada (${d.version}).`,buttons:[{label:'Fechar',v:true}]});
   const notes=esc(d.notes||'Esta versão não publicou notas de atualização.').slice(0,24000);
@@ -746,16 +758,40 @@ async function showUpdateDialog() {
   if(!started.ok) dlg({title:'Instalação não iniciada',text:started.error||'Tente novamente.',buttons:[{label:'Fechar',v:true}]});
 }
 let lastIndicatorCheck = 0;
+let pendingUpdateNotice = null, updateNoticeTimer;
+function presentUpdateNotice() {
+  clearTimeout(updateNoticeTimer);
+  if (!pendingUpdateNotice || document.hidden) return;
+  if (localStorage.cobreUpdateNoticeVersion === pendingUpdateNotice.data.version) {
+    pendingUpdateNotice = null;
+    return;
+  }
+  if (updateDialogOpen || updateBusy || !$('#cfm').hidden) {
+    updateNoticeTimer = setTimeout(presentUpdateNotice, 1500);
+    return;
+  }
+  const check = pendingUpdateNotice;
+  pendingUpdateNotice = null;
+  void updateDlg(check);
+}
 async function checkUpdateIndicator() {
   if (updateDialogOpen || updateBusy || document.hidden || Date.now() - lastIndicatorCheck < 10 * 60_000) return;
   lastIndicatorCheck = Date.now();
-  showUpdateIndicator(await api.ipc.invoke('cobreUpdateCheck').catch(() => null));
+  const check = await api.ipc.invoke('cobreUpdateCheck').catch(() => null);
+  showUpdateIndicator(check);
+  if (check?.ok) {
+    pendingUpdateNotice = check.data.updateAvailable || check.data.readyToInstall ? check : null;
+    presentUpdateNotice();
+  }
 }
 const updateCheckInterval = 6 * 60 * 60 * 1000;
 updateButton.onclick = () => void updateDlg();
 setTimeout(checkUpdateIndicator, 12_000);
 setInterval(checkUpdateIndicator, updateCheckInterval);
-document.addEventListener('visibilitychange', checkUpdateIndicator);
+document.addEventListener('visibilitychange', () => {
+  presentUpdateNotice();
+  void checkUpdateIndicator();
+});
 FXH('updates', () => {
   api.ipc.on('cobreUpdateProgress',(p)=>{if(updateBusy)toast(p.total?`Baixando atualização… ${p.percent}%`:`Baixando atualização… ${(p.received/1048576).toFixed(1)} MB`,true);});
   api.ipc.invoke('cobreUpdateTakeNotice').then((n)=>{

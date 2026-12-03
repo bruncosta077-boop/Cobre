@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.28.2 — aviso de atualização
+
+- Ao detectar uma nova versão, o Desktop mostra um pop-up com acesso à atualização e a opção de adiar.
+- O aviso automático aparece uma vez por versão. O indicador e a consulta manual continuam acessíveis.
+
 ## 3.28.1 — conexão com Mobile e TV
 
 - Corrige a inicialização da Conta Cobre. O Desktop volta a enviar presença, aprovar pedidos e validar permissões da biblioteca.
