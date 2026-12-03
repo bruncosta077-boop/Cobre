@@ -273,6 +273,10 @@ body:has(#play[aria-label="Pausar"]) #play{box-shadow:0 4px 12px #0005,inset 0 0
 
 /* ---------------------------------------------------------------- grade de discos */
 #grid{flex:1;overflow:auto;min-height:0;padding:8px 28px 40px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:30px 22px;align-content:start}
+#grid.windowed,#list.windowed{overflow-anchor:none;position:relative}
+#grid.windowed>.card{height:var(--library-item-height)}
+#grid>.library-spacer{grid-column:1/-1}
+#list.windowed>.row{height:var(--library-item-height)}
 .card{cursor:pointer;min-width:0;text-align:center;border-radius:var(--r-md)}
 .card b,.card i{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card b{font-weight:600;font-size:var(--fs-body);margin-top:14px;letter-spacing:-.005em}

@@ -340,13 +340,17 @@ function renderPicks() {
 const _render = render;
 render = function () {
   try { prepRender(); } catch (e) { console.error(e); }
-  if (mode === 'picks') { renderPicks(); return; }
-  if (mode === 'discover') { renderDiscover().catch((e) => console.error(e)); return; }
+  if (mode === 'picks' || mode === 'discover') {
+    gridWindow.clear(); trackWindow.clear();
+    if (mode === 'picks') renderPicks();
+    else renderDiscover().catch((e) => console.error(e));
+    return;
+  }
   _render();
   try { afterRender(); } catch (e) { console.error(e); }
 };
 FXH('cards', () => {
-  $('#q').oninput = () => render();
+  $('#q').oninput = scheduleLibrarySearch;
   $('#grid').addEventListener('click', (e) => {
     const c = e.target.closest('.card[data-pick],.card[data-dc],.card[data-gh]');
     if (!c) return;
@@ -822,9 +826,15 @@ function applyBonus(g) {
   g.tracks = keep.length ? keep.slice() : g._all.slice();
   g.dur = g.tracks.reduce((s, t) => s + (t.dur || 0), 0);
 }
+let bonusRenderGroups, bonusRenderKey;
 function prepRender() {
   if (ovLib !== lib) { ovLib = lib; applyOv(); resortLib(); }
-  albums().forEach((g) => { if (bonusHide[rk(g)] || g._all) applyBonus(g); });
+  const groups = albums();
+  if (bonusRenderGroups !== groups || bonusRenderKey !== JSON.stringify(bonusHide)) {
+    bonusRenderGroups = groups;
+    bonusRenderKey = JSON.stringify(bonusHide);
+    groups.forEach((g) => { if (bonusHide[rk(g)] || g._all) applyBonus(g); });
+  }
   if (scope.album) applyBonus(scope.album);
 }
 function toggleBonus(g) {

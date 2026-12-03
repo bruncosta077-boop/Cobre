@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.34.0 — Fluidez e navegação
+
+- Grades e listas grandes mantêm na tela apenas os itens próximos da área visível.
+- A biblioteca preserva a rolagem ao voltar de um álbum e limita o cache de capas em memória.
+- A busca aguarda uma pausa curta na digitação. Biblioteca, fila e letras têm transições breves e respeitam a redução de movimento.
+
 ## 3.33.0 — Conexão e reprodução
 
 - O Cobre Connect recupera a lista de aparelhos após quedas e mostra a causa da falha de reprodução quando o aparelho a informa.

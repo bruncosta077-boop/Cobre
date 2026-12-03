@@ -333,10 +333,14 @@ const icon = (id) => `<svg><use href="#i-${id}"/></svg>`;
 const covs = new Map();
 const getCover = (t) => {
   const k = t.artist + '|' + t.album + (t.album ? '' : t.path);
-  if (!covs.has(k)) covs.set(k, api.cover(t.path, t.artist, t.album, net).catch((e) => { console.error(e); return null; }));
-  return covs.get(k);
+  const existing = covs.get(k);
+  if (existing) { covs.delete(k); covs.set(k, existing); return existing; }
+  const cover = api.cover(t.path, t.artist, t.album, net).catch((e) => { console.error(e); return null; });
+  covs.set(k, cover);
+  if (covs.size > 160) covs.delete(covs.keys().next().value);
+  return cover;
 };
-const bg = (el, t) => getCover(t).then((u) => { if (u && el) { el.style.backgroundImage = `url("${u}")`; el.textContent = ''; } });
+const bg = (el, t) => getCover(t).then((u) => { if (u && el?.isConnected) { el.style.backgroundImage = `url("${u}")`; el.textContent = ''; } });
 const lazy = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { lazy.unobserve(e.target); if (e.target._a) bgPhoto(e.target); else bg(e.target, e.target._t); } }), { rootMargin: '300px' });
 const review = (t) => api.open('https://www.google.com/search?q=' + encodeURIComponent(`${t.artist} ${t.album} album review`));
 
@@ -366,16 +370,143 @@ async function load(dir) {
   $('#status').textContent = lib.length ? '' : 'Nenhuma música encontrada. Escolha outra pasta.';
 }
 
+// Mantém só as linhas próximas da janela. Os índices continuam sendo os da biblioteca.
+const libraryScroll = new Map();
+function saveLibraryScroll(key, top) {
+  libraryScroll.delete(key);
+  libraryScroll.set(key, top);
+  if (libraryScroll.size > 16) libraryScroll.delete(libraryScroll.keys().next().value);
+}
+
+function libraryWindow(root, artGrid) {
+  let source, frame, resize;
+  const nodes = new Map();
+  const detach = (node) => {
+    const cover = node.querySelector('.cv');
+    if (cover) lazy.unobserve(cover);
+    node.remove();
+  };
+
+  function clear() {
+    if (!source) return;
+    if (!root.hidden) saveLibraryScroll(source.key, root.scrollTop);
+    cancelAnimationFrame(frame);
+    frame = 0;
+    resize?.disconnect();
+    resize = null;
+    for (const node of nodes.values()) detach(node);
+    nodes.clear();
+    source = null;
+    root.classList.remove('windowed');
+  }
+
+  function update() {
+    frame = 0;
+    if (!source || root.hidden || !root.clientHeight) return;
+    const { count, create, top, bottom } = source;
+    const style = getComputedStyle(root);
+    const widths = artGrid ? style.gridTemplateColumns.split(' ').map(parseFloat).filter(Number.isFinite) : [0];
+    if (!widths.length) return;
+    const columns = widths.length;
+    const gap = artGrid ? parseFloat(style.rowGap) || 0 : 0;
+    const header = artGrid ? 0 : top.offsetTop;
+    const height = artGrid ? Math.ceil(widths[0]) + 64 : 52;
+    root.style.setProperty('--library-item-height', height + 'px');
+    const stride = height + gap;
+    const rowCount = Math.ceil(count / columns);
+    const scroll = Math.max(0, (source.restore ?? root.scrollTop) - header);
+    const startRow = Math.min(Math.max(0, rowCount - 1), Math.max(0, Math.floor(scroll / stride) - 2));
+    const endRow = Math.min(rowCount, Math.ceil((scroll + root.clientHeight) / stride) + 3);
+    const start = startRow * columns, end = Math.min(count, endRow * columns);
+    for (const [index, node] of nodes) {
+      if (index < start || index >= end) {
+        detach(node);
+        nodes.delete(index);
+      }
+    }
+    top.hidden = artGrid && startRow === 0;
+    bottom.hidden = artGrid && endRow >= rowCount;
+    top.style.height = Math.max(0, startRow * stride - gap) + 'px';
+    bottom.style.height = Math.max(0, (rowCount - endRow) * stride - gap) + 'px';
+    let anchor = bottom;
+    for (let i = end - 1; i >= start; i--) {
+      let node = nodes.get(i);
+      if (!node) {
+        const el = document.createElement('template');
+        el.innerHTML = create(i);
+        node = el.content.firstElementChild;
+        nodes.set(i, node);
+        anchor.before(node);
+        if (artGrid) observeGridCard(node);
+      } else if (node.nextElementSibling !== anchor) anchor.before(node);
+      anchor = node;
+    }
+    if (source.restore != null) {
+      root.scrollTop = source.restore;
+      source.restore = null;
+    }
+  }
+
+  function schedule() {
+    if (source && !frame) frame = requestAnimationFrame(update);
+  }
+
+  root.addEventListener('scroll', schedule, { passive: true });
+  return {
+    clear,
+    schedule,
+    mount(key, count, create, head = '') {
+      clear();
+      root.classList.add('windowed');
+      root.innerHTML = head + '<div class="library-spacer" aria-hidden="true"></div><div class="library-spacer" aria-hidden="true"></div>';
+      const bottom = root.lastElementChild;
+      source = { key, count, create, top: bottom.previousElementSibling, bottom, restore: libraryScroll.get(key) ?? 0 };
+      resize = new ResizeObserver(schedule);
+      resize.observe(root);
+      schedule();
+    },
+  };
+}
+
+function observeGridCard(card) {
+  const cover = card.querySelector('.cv'), group = gs[card.dataset.i];
+  if (!group?.tracks[0] || !cover) return;
+  cover._t = group.tracks[0];
+  cover._a = mode === 'artists' && !scope.artist && phOn ? group.artist : null;
+  lazy.observe(cover);
+}
+
+const gridWindow = libraryWindow($('#grid'), true);
+const trackWindow = libraryWindow($('#list'), false);
+const libraryKey = () => JSON.stringify([mode, sortKey, scope.artist, scope.genre, scope.album?.key, scope.pl?.id, $('#q').value.trim()]);
+let searchTimer;
+function scheduleLibrarySearch() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => render(), 95);
+}
+let lastLibraryDestination;
+function animatePanel(panel) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  panel.getAnimations().filter(animation => animation.id === 'cobre-view').forEach(animation => animation.cancel());
+  const motion = panel.animate([{ opacity: .86, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }],
+    { duration: 155, easing: 'cubic-bezier(.22,.8,.24,1)' });
+  motion.id = 'cobre-view';
+}
+
 function render() {
+  clearTimeout(searchTimer);
   if (!scope.artist) rank = false;
-  const s = $('#q').value.toLowerCase(), gen = (t) => t.genre || 'Sem gênero';
-  const src = lib.filter((t) => (t.title + ' ' + t.artist + ' ' + (t.albumArtist || '') + ' ' + t.album).toLowerCase().includes(s) && (!scope.artist || t.artist === scope.artist) && (!scope.genre || gen(t) === scope.genre));
+  const s = $('#q').value.trim().toLowerCase(), gen = (t) => t.genre || 'Sem gênero';
+  const all = !s && !scope.artist && !scope.genre;
+  const src = all ? lib : lib.filter((t) => (!scope.artist || t.artist === scope.artist) && (!scope.genre || gen(t) === scope.genre) &&
+    (!s || `${t.title} ${t.artist} ${t.albumArtist || ''} ${t.album}`.toLowerCase().includes(s)));
   const flat = mode === 'tracks' || mode === 'topTracks' || scope.album || scope.pl;
   const lvl = mode === 'artists' && !scope.artist ? 'artist' : mode === 'genres' && !scope.genre ? 'genre' : '';
   const topM = mode === 'topAlbums' || mode === 'topTracks', st = $('#status');
   if (topM) st.textContent = 'Mais ouvidos de ' + new Date().toLocaleString('pt-BR', { month: 'long' });
   else if (st.textContent.startsWith('Mais ouvidos')) st.textContent = '';
   if (flat) {
+    gridWindow.clear();
     const a = scope.album;
     let cnt = null;
     if (mode === 'topTracks' && !a) {
@@ -384,16 +515,26 @@ function render() {
     } else view = a ? a.tracks : scope.pl ? plTracks(scope.pl) : src;
     const rv = a ? revs[rk(a)] || {} : {};
     const head = a ? `<div class="ah"><div class="cv" id="ahc"></div><div><h2>${esc(a.album || 'Sem álbum')}</h2><p>${esc(a.artist)}${a.year ? ' · ' + a.year : ''} · ${a.tracks.length} faixas${a.dur ? ' · ' + fmtLong(a.dur) : ''}${a.genre ? ' · ' + esc(a.genre) : ''}</p><div class="stars" title="Clique para dar estrelas">${starsHtml(rv.stars || 0)}<button class="ibtn${rv.text ? ' on' : ''}" data-rvt title="Minha review" aria-label="Minha review"><svg><use href="#i-note"/></svg></button><button class="ibtn" data-rv title="Review da web" aria-label="Review da web"><svg><use href="#i-globe"/></svg></button>${rolled ? '<button class="ibtn" data-roll title="Sortear outro álbum" aria-label="Sortear outro álbum"><svg><use href="#i-dice"/></svg></button>' : ''}</div><div class="acts"><button class="playb" data-play title="Tocar álbum" aria-label="Tocar álbum"><svg><use href="#i-play"/></svg></button></div></div></div><div class="rv" id="rvbox"${rvOpen ? '' : ' hidden'}><textarea id="rvt" placeholder="Escreva o que você achou deste álbum…">${esc(rv.text || '')}</textarea><p class="sv"><span id="rvs"></span> <button class="web" data-rvx>Fechar</button></p></div>` : plHead(scope.pl, view);
-    $('#list').innerHTML = head + (view.length ? view.map((t, i) => row(t, `data-i="${i}"`, a ? albumNumber(t, i) : i + 1, '', cnt ? cnt.get(t.path) + '×' : '')).join('') : (scope.pl ? '<p class="empty">Playlist vazia. Clique com o botão direito numa música e escolha “Adicionar à playlist”.</p>' : '<p class="empty">Ainda não há reproduções neste mês.</p>'));
+    const list = view;
+    const makeRow = (i) => {
+      const t = list[i];
+      return row(t, `data-i="${i}"`, a ? albumNumber(t, i) : i + 1, t === cur() ? 'cur' : '', cnt ? cnt.get(t.path) + '×' : '');
+    };
+    if (list.length > 300) trackWindow.mount(libraryKey(), list.length, makeRow, head);
+    else {
+      trackWindow.clear();
+      $('#list').innerHTML = head + (list.length ? list.map((_, i) => makeRow(i)).join('') : (scope.pl ? '<p class="empty">Playlist vazia. Clique com o botão direito numa música e escolha “Adicionar à playlist”.</p>' : '<p class="empty">Ainda não há reproduções neste mês.</p>'));
+    }
     if (a) bg($('#ahc'), a.tracks[0]); else if (scope.pl && view[0]) bg($('#plc'), view[0]);
   } else {
+    trackWindow.clear();
     view = src;
     let g;
     if (mode === 'playlists') g = allPls().map((p) => ({ pl: p, tracks: plTracks(p), artist: '', album: '' }));
     else if (lvl === 'artist') g = groupAlbums(src, true).sort((x, y) => x.artist.localeCompare(y.artist));
     else if (lvl === 'genre') g = groupGenres(src);
     else {
-      g = groupAlbums(src, false);
+      g = all ? albums().slice() : groupAlbums(src, false);
       if (mode === 'topAlbums') {
         const counts = new Map();
         for (const play of monthPlays()) counts.set(play.p, (counts.get(play.p) || 0) + 1);
@@ -404,19 +545,23 @@ function render() {
       } else g.sort(SORT[scope.artist && sortKey === 'artist' ? 'year' : sortKey]);
     }
     gs = g;
-    $('#grid').innerHTML = gs.length ? gs.map((x, i) => {
+    const makeCard = (i) => {
+      const x = gs[i];
       const title = x.pl ? x.pl.name : lvl === 'artist' ? x.artist || 'Desconhecido' : lvl === 'genre' ? x.genre : x.album || 'Sem álbum';
       const sub = x.pl ? `${x.tracks.length} faixas${x.pl.smart ? ' · inteligente' : ''}` : lvl === 'artist' ? new Set(x.tracks.map((t) => t.album)).size + ' álbuns' : lvl === 'genre' ? x.nAlb + ' álbuns' : mode === 'topAlbums' ? `${x.artist} · ${x.plays}×` : [x.artist, x.year || ''].filter(Boolean).join(' · ');
       const stars = !lvl && revs[rk(x)]?.stars ? `<span class="rt">${'★'.repeat(revs[rk(x)].stars)}</span>` : '';
       return `<div class="card${lvl === 'artist' && phOn ? ' art' : ''}" data-i="${i}"><div class="cv"></div><b>${esc(title)}</b><i>${esc(sub)}</i>${stars}</div>`;
-    }).join('') : `<p class="empty">${topM ? 'Ainda não há reproduções neste mês.' : 'Nada por aqui.'}</p>`;
-    if (mode === 'playlists') $('#grid').insertAdjacentHTML('beforeend', '<div class="card new" data-new="pl">+ Nova playlist</div><div class="card new" data-new="smart">+ Playlist inteligente</div>');
-    if (rank && scope.artist && mode === 'artists') $('#grid').innerHTML = tierHtml(gs);
-    $('#grid').querySelectorAll('.card[data-i]').forEach((cd) => {
-      const x = gs[cd.dataset.i], el = cd.querySelector('.cv');
-      if (!x || !x.tracks[0] || !el) return;
-      el._t = x.tracks[0]; el._a = lvl === 'artist' && phOn ? x.artist : null; lazy.observe(el);
-    });
+    };
+    const special = mode === 'playlists' || (scope.artist && mode === 'artists' && (rank || ghostOn));
+    if (gs.length > 120 && !special) gridWindow.mount(libraryKey(), gs.length, makeCard);
+    else {
+      gridWindow.clear();
+      $('#grid').querySelectorAll('.cv').forEach(cover => lazy.unobserve(cover));
+      $('#grid').innerHTML = gs.length ? gs.map((_, i) => makeCard(i)).join('') : `<p class="empty">${topM ? 'Ainda não há reproduções neste mês.' : 'Nada por aqui.'}</p>`;
+      if (mode === 'playlists') $('#grid').insertAdjacentHTML('beforeend', '<div class="card new" data-new="pl">+ Nova playlist</div><div class="card new" data-new="smart">+ Playlist inteligente</div>');
+      if (rank && scope.artist && mode === 'artists') $('#grid').innerHTML = tierHtml(gs);
+      $('#grid').querySelectorAll('.card[data-i]').forEach(observeGridCard);
+    }
   }
   show(); mark();
 }
@@ -433,6 +578,14 @@ function show() {
   $('#vsel').value = mode;
   $('#rank').hidden = !(tab === 'lib' && mode === 'artists' && scope.artist && !scope.album);
   $('#rank').classList.toggle('on', rank);
+  gridWindow.schedule();
+  trackWindow.schedule();
+  const destination = tab === 'lib' ? JSON.stringify([mode, scope.artist, scope.genre, scope.album?.key, scope.pl?.id]) : tab;
+  if (destination !== lastLibraryDestination) {
+    if (tab === 'q') renderQueue();
+    animatePanel($(tab === 'lib' ? flat ? '#list' : '#grid' : tab === 'q' ? '#queue' : '#lyr'));
+    lastLibraryDestination = destination;
+  }
   $('#sort').style.display = flat || mode === 'playlists' || mode === 'topAlbums' || (mode === 'artists' && !scope.artist) || (mode === 'genres' && !scope.genre) ? 'none' : '';
 }
 
@@ -442,7 +595,7 @@ function mark() {
   const t = cur(), nx = q[pos + 1], n = q.length - pos - 1;
   $('#left').textContent = !t ? '' : n === 0 ? 'Última faixa' : n === 1 ? 'Falta 1 faixa' : `Faltam ${n} faixas`;
   $('#nx').innerHTML = nx ? `Próxima: <b>${esc(nx.title)}</b> · ${esc(nx.artist)}` : '';
-  renderQueue();
+  if (tab === 'q') renderQueue();
 }
 
 function go(t, d, X, start) {
@@ -574,7 +727,7 @@ function syncLyrics() {
   $('#lyr').querySelector('.on')?.classList.remove('on');
   const cp = $('#clyr').children;
   $('#clyr').querySelector('.on')?.classList.remove('on');
-  if (cp[k]) { cp[k].classList.add('on'); if (cinema) cp[k].scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  if (cp[k]) { cp[k].classList.add('on'); if (cinema) cp[k].scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
   if (ps[k]) {
     ps[k].classList.add('on');
     if (tab === 'lyr') ps[k].scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -629,7 +782,7 @@ $('#out').onchange = async (e) => {
 };
 const pickFolder = async () => { const d = await api.pick(); if (d) load(d); };
 $('#pick').onclick = (e) => openPop(e.currentTarget, folderHtml());
-$('#q').oninput = render;
+$('#q').oninput = scheduleLibrarySearch;
 $('#t-lib').onclick = () => { tab = 'lib'; show(); };
 $('#t-q').onclick = () => { tab = 'q'; show(); };
 $('#t-lyr').onclick = () => { tab = 'lyr'; show(); };
