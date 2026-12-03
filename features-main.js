@@ -7,7 +7,7 @@ const { createDiscoveryService, findTailscaleIPv4 } = require('./desktop-discove
 const { pipeline } = require('stream');
 const parseByteRange = require('./byte-range');
 const { createHostGrantAuthorizer } = require('./host-grant-access');
-const { publicLibraryPlaylists, serializeLibraryCatalog, matchesCatalogRevision, desktopAudioHeaders, albumRepair: repair } = require('./desktop-library-api');
+const { publicLibraryPlaylists, serializeLibraryCatalog, catalogChanges, matchesCatalogRevision, desktopAudioHeaders, albumRepair: repair } = require('./desktop-library-api');
 module.exports = function (X) {
   const { app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin, fromPlayer, H } = X;
   const { fetchOnline, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB } = H;
@@ -289,12 +289,19 @@ module.exports = function (X) {
     }
     return rt;
   };
+  const catalogHistory = new Map();
   function catalogFor(library, includePlaylists) {
     if (!includePlaylists) return library.catalog ??= serializeLibraryCatalog(library.tracks);
     const stamp = fileRevision(ud('playlists.json'));
     if (library.playlistCatalog?.stamp !== stamp) {
       const playlists = publicLibraryPlaylists(readJ('playlists.json', []), library.byPath);
-      library.playlistCatalog = { stamp, ...serializeLibraryCatalog(library.tracks, playlists) };
+      const catalog = serializeLibraryCatalog(library.tracks, playlists);
+      library.playlistCatalog = { stamp, ...catalog };
+      if (catalog.revision) {
+        catalogHistory.delete(catalog.etag);
+        catalogHistory.set(catalog.etag, catalog.revision);
+        if (catalogHistory.size > 3) catalogHistory.delete(catalogHistory.keys().next().value);
+      }
     }
     return library.playlistCatalog;
   }
@@ -317,13 +324,20 @@ module.exports = function (X) {
     const library = rtracks();
     const { tracks: T, byId, byPath } = library;
     if (u.pathname === '/v1/library') {
-      const { body, etag } = catalogFor(library, u.searchParams.get('include') === 'playlists');
+      const includePlaylists = u.searchParams.get('include') === 'playlists';
+      const catalog = catalogFor(library, includePlaylists);
+      const { etag } = catalog;
       const headers = { ETag: etag, 'Cache-Control': 'private, no-store' };
       if (matchesCatalogRevision(req.headers['if-none-match'], etag)) {
         res.writeHead(304, headers);
         return res.end();
       }
-      res.writeHead(200, { ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': body.length });
+      const base = req.headers['if-none-match'];
+      const delta = includePlaylists && req.headers['x-cobre-catalog-delta'] === '1'
+        ? catalogChanges(base, catalogHistory.get(base), catalog) : null;
+      const body = delta || catalog.body;
+      res.writeHead(200, { ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': body.length,
+        ...(delta ? { 'X-Cobre-Catalog-Delta': '1' } : {}) });
       return res.end(body);
     }
     if (u.pathname === '/v1/now-playing') {

@@ -96,8 +96,41 @@ function publicLibraryPlaylists(stored, trackIds) {
 }
 
 function serializeLibraryCatalog(tracks, collections = {}) {
-  const body = Buffer.from(JSON.stringify({ tracks: tracks.map(track => publicLibraryTrack(track, track.id)), ...collections }));
-  return { body, etag: '"' + crypto.createHash('sha256').update(body).digest('hex') + '"' };
+  const rows = tracks.map(track => publicLibraryTrack(track, track.id));
+  const body = Buffer.from(JSON.stringify({ tracks: rows, ...collections }));
+  let revision = null;
+  if (Array.isArray(collections.playlists) && body.length <= 16 * 1024 * 1024) {
+    const byId = new Map(rows.map(track => [track.id, JSON.stringify(track)]));
+    if (byId.size === rows.length) {
+      revision = { byId, playlists: JSON.stringify(collections) };
+    }
+  }
+  return { body, revision, etag: '"' + crypto.createHash('sha256').update(body).digest('hex') + '"' };
+}
+
+function catalogChanges(baseTag, before, current) {
+  if (!before || !current.revision) return null;
+  const after = current.revision;
+  const tracks = [];
+  const removedTrackIds = [];
+  const expectedOrder = [];
+  for (const id of before.byId.keys()) {
+    if (after.byId.has(id)) expectedOrder.push(id);
+    else removedTrackIds.push(id);
+  }
+  const order = [...after.byId.keys()];
+  for (const [id, row] of after.byId) {
+    if (before.byId.get(id) !== row) tracks.push(JSON.parse(row));
+    if (!before.byId.has(id)) expectedOrder.push(id);
+  }
+  const reordered = order.some((id, i) => id !== expectedOrder[i]);
+  const collections = before.playlists === after.playlists ? {} : JSON.parse(after.playlists);
+  const body = Buffer.from(JSON.stringify({
+    base: baseTag, tracks, removedTrackIds,
+    ...(reordered ? { trackOrder: order } : {}),
+    ...collections,
+  }));
+  return body.length < current.body.length ? body : null;
 }
 
 function matchesCatalogRevision(header, etag) {
@@ -190,6 +223,6 @@ function overlayTrackMetadata(track, patch) {
 
 module.exports = {
   albumEditionId, discNumberFromFolder, publicLibraryTrack, publicLibraryPlaylists, desktopAudioHeaders,
-  serializeLibraryCatalog, matchesCatalogRevision,
+  serializeLibraryCatalog, catalogChanges, matchesCatalogRevision,
   albumRepair: { id, key, quote, trackHint, releaseId, editionSummary, editionTracks, matchEdition, overlayTrackMetadata },
 };

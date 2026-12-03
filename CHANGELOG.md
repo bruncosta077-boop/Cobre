@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.31.0 — atualização incremental da biblioteca
+
+- Clientes compatíveis recebem somente as mudanças nas faixas e recebem a seção de playlists se ela tiver mudado. A ordem das faixas é preservada.
+- O catálogo completo é usado na primeira abertura, quando a revisão anterior já não está disponível ou quando é menor que a resposta incremental.
+
 ## 3.30.0 — atualização mais leve da biblioteca
 
 - O Desktop reaproveita a versão pronta do catálogo e só reenvia a biblioteca se ela tiver mudado desde a última consulta do Mobile ou da TV.

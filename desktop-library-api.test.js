@@ -4,7 +4,28 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { albumEditionId, discNumberFromFolder, publicLibraryTrack, publicLibraryPlaylists, desktopAudioHeaders,
-  serializeLibraryCatalog, matchesCatalogRevision } = require('./desktop-library-api');
+  serializeLibraryCatalog, catalogChanges, matchesCatalogRevision } = require('./desktop-library-api');
+
+test('publishes only catalog changes and an order list when retained IDs move', () => {
+  const playlists = { playlists: [{ id: 'p1', trackIds: [1, 4] }], playlistsLimited: false };
+  const tracks = Array.from({ length: 10 }, (_, id) => ({ id, title: 'Track ' + id }));
+  const base = serializeLibraryCatalog(tracks, playlists);
+  const next = [tracks[4], ...tracks.filter(t => t.id !== 2 && t.id !== 4)];
+  next[1] = { id: 0, title: 'Edited' };
+  next.push({ id: 20, title: 'New' });
+  const current = serializeLibraryCatalog(next, playlists);
+  const delta = JSON.parse(catalogChanges(base.etag, base.revision, current));
+  assert.equal(delta.base, base.etag);
+  assert.deepEqual(delta.removedTrackIds, [2]);
+  assert.deepEqual(delta.tracks.map(t => t.id), [0, 20]);
+  assert.deepEqual(delta.trackOrder, next.map(t => t.id));
+  assert.equal(delta.playlists, undefined);
+  assert.equal(catalogChanges(base.etag, null, current), null);
+  const deleted = serializeLibraryCatalog(tracks, { playlists: [], playlistsLimited: false });
+  assert.deepEqual(JSON.parse(catalogChanges(base.etag, base.revision, deleted)).playlists, []);
+  const empty = serializeLibraryCatalog([], { playlists: [], playlistsLimited: false });
+  assert.equal(catalogChanges(base.etag, base.revision, empty), null);
+});
 
 test('catalog revisions follow the selected representation and change with playlist order or metadata', () => {
   const tracks = [{ id: 7, title: 'Primeira' }, { id: 3, title: 'Segunda' }];
