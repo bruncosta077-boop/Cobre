@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.38.0 — Recuperação da biblioteca
+
+- Em **Preferências → Backup**, salve ou restaure playlists, avaliações, histórico, capas personalizadas e correções com a biblioteca.
+- **Localizar nova pasta** reconecta uma biblioteca movida e conserva os IDs de faixas e edições. A pasta precisa conter os arquivos catalogados.
+- Antes de aplicar uma restauração, o Cobre guarda uma cópia da biblioteca anterior no perfil.
+
 ## 3.37.0 — Playlists inteligentes nos aparelhos
 
 - As playlists inteligentes do Desktop, incluindo as predefinidas, aparecem nos aparelhos autorizados. O catálogo leva os IDs das faixas na ordem calculada pelo Desktop.

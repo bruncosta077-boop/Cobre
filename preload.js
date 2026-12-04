@@ -1,8 +1,10 @@
 const { contextBridge, ipcRenderer, webFrame } = require('electron');
 try {
   const saved = ipcRenderer.sendSync('preferences:bootstrap');
+  const revision = saved?.libraryRecoveryRevision;
+  const recovered = revision && localStorage.getItem('libraryRecoveryRevision') !== revision;
   for (const [key, value] of Object.entries(saved || {})) {
-    if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+    if (recovered || localStorage.getItem(key) === null) localStorage.setItem(key, value);
   }
 } catch {}
 contextBridge.exposeInMainWorld('api', {
@@ -28,6 +30,8 @@ contextBridge.exposeInMainWorld('api', {
   trash: (p) => ipcRenderer.invoke('trash', p),
   readFile: (p) => ipcRenderer.invoke('readFile', p),
   preferencesSave: (items) => ipcRenderer.invoke('preferences:save', items),
+  libraryBackupExport: (items) => ipcRenderer.invoke('library:backup-export', items),
+  libraryRecover: (mode, items) => ipcRenderer.invoke('library:recover', mode, items),
   preferencesExport: (items) => ipcRenderer.invoke('preferences:export', items),
   preferencesImport: () => ipcRenderer.invoke('preferences:import'),
   health: () => ipcRenderer.invoke('health'),

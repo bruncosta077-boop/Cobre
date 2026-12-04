@@ -1249,7 +1249,9 @@ function gearHtml() {
     '<div class="pr"><select id="lyst">' + opts([['', 'Padrão'], ['hc', 'Alto contraste'], ['ac', 'Cor de destaque']], localStorage.lyst || '') + '</select>' +
     '<select id="lysz">' + opts([['', 'Tamanho normal'], ['l', 'Grande'], ['xl', 'Enorme']], localStorage.lysz || '') + '</select></div>' +
     '<p class="settings-section">Aplicativo</p><label class="net"><input type="checkbox" id="bgc"' + (localStorage.bg !== '0' ? ' checked' : '') + '> Continuar tocando ao fechar a janela</label>' +
-    '<p class="settings-section">Backup das configurações</p><div class="pr"><button class="lnk" data-act="backupExport">Salvar backup…</button><button class="lnk" data-act="backupImport">Restaurar backup…</button></div><p class="mu">O backup não inclui senha nem token da conta.</p>' +
+    '<p class="settings-section">Backup das configurações</p><div class="pr"><button class="lnk" data-act="libraryBackupExport">Salvar biblioteca…</button><button class="lnk" data-act="libraryBackupRestore">Restaurar biblioteca…</button><button class="lnk" data-act="libraryMove">Localizar nova pasta…</button></div>' +
+    '<p class="mu">Guarde as playlists, capas personalizadas, histórico e correções. Ao mudar a pasta, a biblioteca mantém os vínculos entre as faixas.</p>' +
+    '<div class="pr"><button class="lnk" data-act="backupExport">Salvar preferências…</button><button class="lnk" data-act="backupImport">Restaurar preferências…</button></div>' +
     '<p class="settings-section">Manutenção</p><div class="pr"><button class="lnk" data-act="rescan">Reanalisar biblioteca</button><button class="lnk" data-act="unhide">Restaurar removidos</button><button class="lnk" data-act="health">Saúde do Cobre</button><button class="lnk" data-act="covers">Verificar capas</button><button class="lnk" data-act="updates">Atualizar Cobre…</button><button class="lnk" data-act="about">Sobre e licença</button><button class="lnk" data-act="dev">Diagnóstico</button></div>' +
     '<p class="mu">Versão ' + VERSION + ' · © 2026 Bruno C S Moraes</p>';
 }
@@ -1274,6 +1276,13 @@ $('#pop').onclick = (e) => {
   else if (t.dataset.acc) setAccent(t.dataset.acc);
   else if (t.dataset.act === 'signal') { $('#pop').hidden = true; openSignalPath(); }
   else if (t.dataset.act === 'account') { $('#pop').hidden = true; api.ipc.send('cid:open'); }
+  else if (t.dataset.act === 'libraryBackupExport') {
+    api.libraryBackupExport(Object.entries(localStorage)).then(ok => { if (ok) toast('Backup da biblioteca salvo'); })
+      .catch(error => toast(error.message || 'Não foi possível salvar a biblioteca'));
+  } else if (t.dataset.act === 'libraryBackupRestore' || t.dataset.act === 'libraryMove') {
+    api.libraryRecover(t.dataset.act === 'libraryMove' ? 'move' : 'restore', Object.entries(localStorage))
+      .catch(error => toast(error.message || 'Não foi possível recuperar a biblioteca'));
+  }
   else if (t.dataset.act === 'backupExport') { api.preferencesExport(Object.entries(localStorage)).then((ok) => { if (ok) toast('Backup salvo'); }).catch((error) => toast(error.message || 'Não foi possível salvar o backup')); }
   else if (t.dataset.act === 'backupImport') { api.preferencesImport().then((items) => { if (!items) return; for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value); return api.preferencesSave(Object.entries(localStorage)).then(() => location.reload()); }).catch((error) => toast(error.message || 'Não foi possível restaurar o backup')); }
   else if (t.dataset.act === 'pick') { $('#pop').hidden = true; pickFolder(); }

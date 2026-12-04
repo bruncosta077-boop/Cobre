@@ -7,7 +7,7 @@ const mm = require('music-metadata');
 
 const { Readable } = require('node:stream');
 const parseByteRange = require('./byte-range');
-const { createTrackIds, fileKey } = require('./track-ids');
+const { createTrackIds, fileKey, libraryBackup } = require('./track-ids');
 const audioEngine = require('cobre-audio');
 const EXT = new Set(Object.keys(audioEngine.formats).map(ext => '.' + ext));
 protocol.registerSchemesAsPrivileged([{ scheme: 'cobre', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
@@ -77,6 +77,57 @@ ipcMain.handle('preferences:import', async () => {
   if (!Object.keys(preferences).length) throw new Error('O backup não contém preferências válidas.');
   writePreferenceSnapshot(preferences);
   return preferences;
+});
+
+function currentLibraryBackup(input) {
+  return libraryBackup.captureLibrary(app.getPath('userData'), filterPreferences(input));
+}
+ipcMain.handle('library:backup-export', async (event, input) => {
+  if (!fromPlayer(event)) return false;
+  const archive = currentLibraryBackup(input);
+  const result = await dialog.showSaveDialog(win, {
+    title: 'Salvar biblioteca do Cobre',
+    defaultPath: 'Cobre-biblioteca.json',
+    filters: [{ name: 'Biblioteca do Cobre', extensions: ['json'] }],
+  });
+  if (result.canceled || !result.filePath) return false;
+  libraryBackup.atomic(result.filePath, libraryBackup.encode(archive));
+  return true;
+});
+ipcMain.handle('library:recover', async (event, mode, input) => {
+  if (!fromPlayer(event) || !['move', 'restore'].includes(mode)) return false;
+  let archive;
+  if (mode === 'restore') {
+    const result = await dialog.showOpenDialog(win, {
+      title: 'Abrir backup da biblioteca',
+      properties: ['openFile'],
+      filters: [{ name: 'Biblioteca do Cobre', extensions: ['json'] }],
+    });
+    if (result.canceled || !result.filePaths[0]) return false;
+    archive = libraryBackup.readJson(result.filePaths[0]);
+  } else {
+    archive = currentLibraryBackup(input);
+  }
+  const location = await dialog.showOpenDialog(win, {
+    title: 'Escolher a pasta que contém as músicas desta biblioteca',
+    properties: ['openDirectory'],
+  });
+  if (location.canceled || !location.filePaths[0]) return false;
+  const recovered = libraryBackup.prepareLibrary(archive, location.filePaths[0], filterPreferences, EXT);
+  const answer = await dialog.showMessageBox(win, {
+    type: 'question',
+    title: mode === 'move' ? 'Confirmar novo local' : 'Restaurar biblioteca',
+    message: recovered.library.tracks.length + ' faixas localizadas na pasta escolhida.',
+    detail: 'O Cobre cria uma cópia da biblioteca atual antes de aplicar a mudança e reiniciar.',
+    buttons: ['Cancelar', 'Continuar'], cancelId: 0, defaultId: 0,
+  });
+  if (answer.response !== 1) return false;
+  writePreferenceSnapshot(input);
+  libraryBackup.stageLibrary(app.getPath('userData'), recovered);
+  ++activeLibraryScan;
+  app.relaunch();
+  app.quit();
+  return true;
 });
 
 async function migrateLegacyPreferences() {
@@ -231,7 +282,7 @@ async function walk(directory) {
 
 const { albumEditionId, discNumberFromFolder } = require('./desktop-library-api');
 
-async function readTrack(p, libraryRoot) {
+async function readTrack(p, libraryRoot, editionRoot = libraryRoot) {
   const base = path.basename(p, path.extname(p));
   const t = { path: p, url: mediaUrl(p), title: base, artist: '', album: '', albumArtist: '', no: 0, disc: 0, dur: 0, fmt: path.extname(p).slice(1).toUpperCase(), codec: path.extname(p).slice(1).toUpperCase(), hi: false, spec: '', year: 0, genre: '', sr: 0, bits: 0, channels: 0, hr: false, v: 4 };
   try {
@@ -264,7 +315,7 @@ async function readTrack(p, libraryRoot) {
       : (f.bitrate ? Math.round(f.bitrate / 1000) + ' kbps' : '');
   } catch {}
   t.disc ||= discNumberFromFolder(path.dirname(p));
-  t.albumEditionId = albumEditionId(p, libraryRoot);
+  t.albumEditionId = albumEditionId(path.join(editionRoot, path.relative(libraryRoot, p)), editionRoot);
   return t;
 }
 
@@ -363,6 +414,7 @@ ipcMain.handle('scan', async (_e, dir) => {
   const scan = ++activeLibraryScan;
   assignTrackIds([]);
   const cached = readCache(dir);
+  const editionRoot = cached ? readLibrary().editionRoot || dir : dir;
   const old = new Map((cached || []).map(t => [t.path, t]));
   const hid = loadHidden();
   const files = (await walk(dir)).filter((f) => !hid.has(f));
@@ -386,7 +438,7 @@ ipcMain.handle('scan', async (_e, dir) => {
   const changed = !cached || todo.length > 0 || out.length !== old.size ||
     out.some(t => t !== old.get(t.path) || !Number.isInteger(t.id));
   for (let i = 0; i < todo.length; i += 25) {
-    out.push(...await Promise.all(todo.slice(i, i + 25).map(async ([f, stat]) => ({ ...(await readTrack(f, dir)), ...stat }))));
+    out.push(...await Promise.all(todo.slice(i, i + 25).map(async ([f, stat]) => ({ ...(await readTrack(f, dir, editionRoot)), ...stat }))));
   }
   if (scan !== activeLibraryScan) return { tracks: [], changed: false };
   const visible = sortT(out.filter(t => !hid.has(t.path)));
@@ -394,7 +446,7 @@ ipcMain.handle('scan', async (_e, dir) => {
   if (changed && scan === activeLibraryScan) {
     const temp = LIB() + '.' + crypto.randomUUID() + '.tmp';
     try {
-      await fs.promises.writeFile(temp, JSON.stringify({ dir, tracks }));
+      await fs.promises.writeFile(temp, JSON.stringify({ dir, editionRoot, tracks }));
       if (scan === activeLibraryScan && !tracks.some(t => hid.has(t.path))) fs.renameSync(temp, LIB());
     } catch (error) {
       console.warn('Não foi possível atualizar o cache da biblioteca:', error.code || error.name);
@@ -738,6 +790,13 @@ ipcMain.on('quit', () => { quitting = true; app.quit(); });
 app.whenReady().then(() => {
   if (!app.hasSingleInstanceLock()) return;
   installAppProtocol();
+  try {
+    libraryBackup.applyPendingLibrary(app.getPath('userData'), filterPreferences);
+  } catch {
+    dialog.showErrorBox('Recuperação da biblioteca', 'O Cobre não conseguiu concluir a restauração. Verifique se o disco tem espaço e reabra o aplicativo para continuar.');
+    app.quit();
+    return;
+  }
   return migrateLegacyPreferences().then(() => {
     win = new BrowserWindow({
       width: 1040, height: 700, minWidth: 760, minHeight: 520,

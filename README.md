@@ -4,7 +4,7 @@
   <img src="docs/images/cobre-desktop-biblioteca.jpg" alt="Captura do Cobre Desktop em sua biblioteca de música" width="100%">
   <h1>Cobre Desktop</h1>
   <p>Reprodutor de música local para Windows</p>
-  <p><strong>Versão 3.37.0</strong></p>
+  <p><strong>Versão 3.38.0</strong></p>
 </div>
 
 Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilucas00](https://github.com/dilucas00).
@@ -44,7 +44,7 @@ Os pacotes são gerados na pasta `release/`.
 
 Acesse **Configurações → Manutenção → Atualizar Cobre**. O app verifica atualizações ao abrir (no máximo uma vez por dia) e oferece as notas antes do download; também é possível consultar manualmente. Se a API do GitHub limitar as consultas, o app usa a lista pública de releases e valida o pacote pelo SHA-256. A instalação é conferida antes do download para avisar quando a pasta escolhida não permite gravação. O atualizador atualiza instalações empacotadas em `app.asar` ou portáteis descompactadas, com cópia de segurança e tentativa de recuperação em falha. Instalações 3.5.0 precisam atualizar para 3.6.0 uma vez pelo instalador ou ZIP portátil; depois disso o atualizador interno passa a funcionar. As preferências da 3.5 também são migradas para o armazenamento seguro da 3.7.
 
-Em **Configurações → Backup das configurações**, exporte ou restaure preferências num arquivo JSON. O backup exclui senhas e tokens da conta. Atualizar por cima mantém os dados no perfil do Windows; desinstalar ou apagar os dados do usuário não é necessário para atualizações normais.
+Em **Preferências → Backup**, exporte só as preferências ou salve a biblioteca com playlists, capas personalizadas, histórico, avaliações e correções. Use **Localizar nova pasta** ao mover a biblioteca. O backup exclui senhas e tokens da conta. Atualizar por cima mantém os dados no perfil do Windows; desinstalar ou apagar os dados do usuário não é necessário para atualizações normais.
 
 ## Ecossistema Cobre
 
