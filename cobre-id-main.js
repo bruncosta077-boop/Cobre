@@ -89,13 +89,57 @@ function init(c) {
   // Endereço padrão do servidor (quando houver um domínio oficial): arquivo cobre-config.json ao lado do app.
   const defaultServer = () => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'cobre-config.json'), 'utf8')).server || ''; } catch { return ''; } };
 
+
+  let metadataKey = '', metadataRevision = -1, pullingMetadata = false;
+  function metadataScope() {
+    const info = make().info;
+    return info.loggedIn ? JSON.stringify([info.server, info.email, info.deviceId]) : '';
+  }
+  function updateMetadataScope() {
+    const key = metadataScope();
+    if (key !== metadataKey) {
+      metadataKey = key;
+      metadataRevision = -1;
+      c.metadataChanged?.(null);
+    }
+    return key;
+  }
+  async function pullMetadata() {
+    const key = updateMetadataScope();
+    if (!key || pullingMetadata || !c.metadataChanged) return;
+    pullingMetadata = true;
+    try {
+      const hostId = make().info.deviceId;
+      let page = await make().exchangeLibraryEdits({ hostId, action: 'snapshot', known: metadataRevision });
+      if (page.unchanged || key !== metadataScope() || !Number.isSafeInteger(page.revision) || !Array.isArray(page.rows)) return;
+      const revision = page.revision, rows = [...page.rows];
+      while (page.next) {
+        const previous = page.next;
+        page = await make().exchangeLibraryEdits({ hostId, action: 'snapshot', revision, after: previous });
+        if (key !== metadataScope() || page.revision !== revision || !Array.isArray(page.rows) ||
+          !page.rows.length || (page.next && page.next <= previous) || rows.length + page.rows.length > 12500) return;
+        rows.push(...page.rows);
+      }
+      if (key === metadataScope()) {
+        metadataRevision = revision;
+        c.metadataChanged({ revision, rows });
+      }
+    } catch (error) {
+      if (key === metadataScope() && (error.code === 'unauthorized' || error.code === 'device_revoked')) {
+        metadataRevision = -1;
+        c.metadataChanged(null);
+      }
+    } finally { pullingMetadata = false; }
+  }
+
   const beat = async () => {
     if (!client?.loggedIn) { link = { ok: false, text: 'Sem conta conectada' }; return push(); }
     try { await client.presence({ appVersion: ctx.version || '3.1', platform: process.platform, name: os.hostname(), desktopHostActive: Boolean(ctx.remoteHostActive?.()) }); link = { ok: true, text: 'Conectado — este computador aparece online no celular' }; }
     catch (e) { link = { ok: false, text: e.code === 'network' ? 'Sem conexão com o servidor' : e.message }; }
     push();
+    void pullMetadata();
   };
-  const startBeat = () => { c.remoteIdentityChanged?.(); stopBeat(); beat(); hb = setInterval(beat, 20000); };
+  const startBeat = () => { updateMetadataScope(); c.remoteIdentityChanged?.(); stopBeat(); beat(); hb = setInterval(beat, 20000); };
   const stopBeat = () => { if (hb) clearInterval(hb); hb = null; };
 
   const wrap = (fn) => async (_e, ...a) => { try { return { ok: true, data: await fn(...a) }; } catch (e) { return { ok: false, code: e.code || 'error', error: e.message }; } };
@@ -119,7 +163,7 @@ function init(c) {
     startBeat();
     return { ...info, passwordSaveFailed };
   }));
-  ipcMain.handle('cid:logout', wrap(async () => { stopBeat(); await make().signOut(); c.remoteIdentityChanged?.(); link = { ok: false, text: 'Sem conta conectada' }; }));
+  ipcMain.handle('cid:logout', wrap(async () => { stopBeat(); await make().signOut(); updateMetadataScope(); c.remoteIdentityChanged?.(); link = { ok: false, text: 'Sem conta conectada' }; }));
   ipcMain.handle('cid:devices', wrap(() => make().devices()));
   ipcMain.handle('cid:connectCommand', async (event, id, action) => {
     if (!c.fromPlayer?.(event)) {
@@ -173,7 +217,10 @@ function init(c) {
     if (!make().s.neverAsk) promptTimer = setTimeout(open, c.promptDelay ?? 1200);
   });
   app.on('before-quit', () => { stopBeat(); if (promptTimer) clearTimeout(promptTimer); });
-  return { validateHostGrant: (grantToken) => make().validateHostGrant(grantToken) };
+  return {
+    validateHostGrant: (grantToken) => make().validateHostGrant(grantToken),
+    readMetadataArtwork: (edition, hash) => make().exchangeLibraryEdits({ hostId: make().info.deviceId, action: 'artwork', edition, hash }),
+  };
 }
 
 function open() {

@@ -272,6 +272,7 @@ module.exports = function (X) {
   }
   ipcMain.on('npState', (_e, s) => { np = s || {}; });
   const rcache = new Map();
+  function invalidateMetadata() { rt = null; rcache.clear(); catalogHistory.clear(); }
   const fileRevision = (file) => {
     try {
       const stat = fs.statSync(file, { bigint: true });
@@ -283,7 +284,8 @@ module.exports = function (X) {
     if (rt?.stamp !== stamp) {
       const stored = stamp ? JSON.parse(fs.readFileSync(LIB(), 'utf8')).tracks || [] : [];
       const overrides = readJ('overrides.json', {});
-      const tracks = stored.map((t, index) => ({ ...repair.overlayTrackMetadata(t, overrides[t.path]), id: t.id ?? index }));
+      const tracks = stored.map((t, index) => ({ ...repair.overlayTrackMetadata(
+        H.applySharedMetadata ? H.applySharedMetadata({ ...t, id: t.id ?? index }) : t, overrides[t.path]), id: t.id ?? index }));
       rt = { stamp, tracks, byId: new Map(tracks.map(t => [t.id, t])), byPath: new Map(tracks.map(t => [t.path, t.id])) };
     }
     return rt;
@@ -392,9 +394,13 @@ module.exports = function (X) {
     const kind = m ? m[1] : v1?.[2], trackId = m ? +m[2] : v1 ? +v1[1] : -1, t = byId.get(trackId);
     if (!t) { res.writeHead(404); return res.end(); }
     if (kind === 'cover') {
-      const k = t.artist + '|' + t.album;
-      if (!rcache.has(k)) { const c = await curCover(t.path, t.artist, t.album); rcache.set(k, c.img && !c.img.isEmpty() ? c.img.resize({ width: 320 }).toJPEG(80) : null); }
-      const b = rcache.get(k);
+      const k = t.albumEditionId || t.artist + '|' + t.album;
+      let b = !t.coverRevision && rcache.get(k);
+      if (t.coverRevision || !rcache.has(k)) {
+        const c = await curCover(t.path, t.artist, t.album, t.albumEditionId);
+        b = c.img && !c.img.isEmpty() ? c.img.resize({ width: 320 }).toJPEG(80) : null;
+        if (!t.coverRevision) rcache.set(k, b);
+      }
       if (!b) { res.writeHead(404); return res.end(); }
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': v1 ? 'private, max-age=86400' : 'max-age=86400' }); return res.end(b);
     }
@@ -707,5 +713,5 @@ module.exports = function (X) {
   ipcMain.on('bonusSave', (_e, v) => writeJ('bonus.json', v));
   app.whenReady().then(() => { if (readJ('remote.json', {}).on) startRemote(); });
   app.on('before-quit', () => { stopDiscovery(); if (bonjour) { try { bonjour.destroy(); } catch {} bonjour = null; } });
-  return { isRemoteActive: () => Boolean(srv), refreshDiscovery };
+  return { invalidateMetadata, isRemoteActive: () => Boolean(srv), refreshDiscovery };
 };

@@ -50,6 +50,7 @@ function publicLibraryTrack(track, id) {
     discNumber: finitePositive(track.disc, 9999),
     ...(typeof track.albumEditionId === 'string' && /^[0-9a-f]{64}$/.test(track.albumEditionId)
       ? { albumEditionId: track.albumEditionId } : {}),
+    ...(typeof track.coverRevision === 'string' && /^[a-f0-9]{64}$/.test(track.coverRevision) ? { coverRevision: track.coverRevision } : {}),
     trackNumber: finitePositive(track.no, 9999),
     format,
     codec: String(track.codec || format).replace(/[\r\n\0]/g, '').slice(0, 64),

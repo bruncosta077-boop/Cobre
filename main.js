@@ -285,7 +285,72 @@ function readCache(dir) {
   try { const c = readLibrary(); return c?.dir === dir && Array.isArray(c.tracks) ? c.tracks : undefined; } catch { return undefined; }
 }
 
+
+let sharedMetadata = { revision: -1, tracks: new Map(), covers: new Map() };
+const sharedEditionByPath = new Map();
+const sharedCoverCache = new Map();
+const sharedCoverRequests = new Map();
+
+function applySharedMetadata(track) {
+  const patch = sharedMetadata.tracks.get(track.id);
+  const coverRevision = sharedMetadata.covers.get(track.albumEditionId);
+  if (!patch || patch.edition !== track.albumEditionId) return coverRevision ? { ...track, coverRevision } : track;
+  return {
+    ...track,
+    ...(patch.title !== undefined ? { title: patch.title } : {}),
+    ...(patch.artist !== undefined ? { artist: patch.artist } : {}),
+    ...(patch.album !== undefined ? { album: patch.album } : {}),
+    ...(patch.albumArtist !== undefined ? { albumArtist: patch.albumArtist } : {}),
+    ...(patch.year !== undefined ? { year: patch.year } : {}),
+    ...(patch.disc !== undefined ? { disc: patch.disc } : {}),
+    ...(patch.number !== undefined ? { no: patch.number } : {}),
+    ...(coverRevision ? { coverRevision } : {}),
+  };
+}
+
+function installSharedMetadata(snapshot) {
+  const tracks = new Map(), covers = new Map();
+  for (const row of snapshot?.rows || []) {
+    if (typeof row?.key !== 'string' || !row.value || typeof row.value !== 'object') continue;
+    const [kind, id] = row.key.split(':');
+    if (kind === 'track' && /^\d+$/.test(id) && /^[a-f0-9]{64}$/.test(row.value.edition || '')) tracks.set(Number(id), row.value);
+    if (kind === 'cover' && /^[a-f0-9]{64}$/.test(id) && /^[a-f0-9]{64}$/.test(row.value.hash || '')) covers.set(id, row.value.hash);
+  }
+  sharedMetadata = { revision: snapshot?.revision ?? -1, tracks, covers };
+  sharedCoverCache.clear();
+  sharedCoverRequests.clear();
+  cobreFeatures.invalidateMetadata?.();
+  if (win && !win.isDestroyed()) win.webContents.send('library-edits:changed');
+}
+
+async function getSharedCover(edition) {
+  const hash = sharedMetadata.covers.get(edition);
+  if (!hash) return null;
+  if (sharedCoverCache.has(hash)) return sharedCoverCache.get(hash);
+  if (sharedCoverRequests.has(hash)) return sharedCoverRequests.get(hash);
+  const state = sharedMetadata;
+  const request = (async () => {
+    try {
+      const result = await cobreIdentity?.readMetadataArtwork?.(edition, hash);
+      if (state !== sharedMetadata || typeof result?.jpeg !== 'string' || result.jpeg.length > 175000) return null;
+      const bytes = Buffer.from(result.jpeg, 'base64');
+      if (crypto.createHash('sha256').update(bytes).digest('hex') !== hash) return null;
+      const image = nativeImage.createFromBuffer(bytes);
+      const { width, height } = image.getSize();
+      if (image.isEmpty() || width > 720 || height > 720 || width < 64 || height < 64) return null;
+      if (sharedCoverCache.size >= 24) sharedCoverCache.delete(sharedCoverCache.keys().next().value);
+      sharedCoverCache.set(hash, image);
+      return image;
+    } catch { return null; }
+    finally { if (state === sharedMetadata) sharedCoverRequests.delete(hash); }
+  })();
+  sharedCoverRequests.set(hash, request);
+  return request;
+}
+
 function rendererTrack(track) {
+  sharedEditionByPath.set(track.path, track.albumEditionId);
+  track = applySharedMetadata(track);
   sourceCodecs.set(track.path, track.codec);
   return { ...track, url: mediaUrl(track.path) };
 }
@@ -406,6 +471,8 @@ function folderArt(dir) {
 
 ipcMain.handle('albumCover', async (_e, p, artist, album, net) => {
   try {
+    const shared = await getSharedCover(sharedEditionByPath.get(p));
+    if (shared) return shared.toDataURL();
     const cu = customOf(ckey(p, artist, album));
     if (cu) return mediaUrl(cu) + '?v=' + Math.round(fs.statSync(cu).mtimeMs);
     const fa = folderArt(path.dirname(p));
@@ -546,13 +613,13 @@ const ckey = (p, artist, album) => crypto.createHash('md5').update(`${artist}|${
 const CEX = ['.jpg', '.jpeg', '.png', '.webp'];
 const customOf = (h) => CEX.map((x) => path.join(CDIR(), h + '.custom' + x)).find((f) => fs.existsSync(f));
 const clearCustom = (h) => CEX.forEach((x) => { try { fs.unlinkSync(path.join(CDIR(), h + '.custom' + x)); } catch {} });
-async function curCover(p, artist, album) {
+async function curCover(p, artist, album, edition = sharedEditionByPath.get(p)) {
   fs.mkdirSync(CDIR(), { recursive: true });
   const hash = ckey(p, artist, album);
   let file = customOf(hash) || null;
   if (!file) file = folderArt(path.dirname(p));
   if (!file && fs.existsSync(path.join(CDIR(), hash + '.jpg'))) file = path.join(CDIR(), hash + '.jpg');
-  let img = file ? nativeImage.createFromPath(file) : null;
+  let img = await getSharedCover(edition) || (file ? nativeImage.createFromPath(file) : null);
   if (!img || img.isEmpty()) {
     try { const pic = (await mm.parseFile(p)).common.picture?.[0]; if (pic) img = nativeImage.createFromBuffer(Buffer.from(pic.data)); } catch {}
   }
@@ -669,9 +736,9 @@ app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', () => { if (win) app.quit(); });
 
 let cobreFeatures = {}, cobreIdentity = {};
-try { cobreIdentity = require('./cobre-id-main').init({ app, ipcMain, BrowserWindow, safeStorage, version: app.getVersion(), fromPlayer, remoteHostActive: () => Boolean(cobreFeatures.isRemoteActive?.()), remoteIdentityChanged: () => cobreFeatures.refreshDiscovery?.() }) || {}; } catch (e) { console.error('cobre-id', e); }
+try { cobreIdentity = require('./cobre-id-main').init({ app, ipcMain, BrowserWindow, safeStorage, version: app.getVersion(), fromPlayer, remoteHostActive: () => Boolean(cobreFeatures.isRemoteActive?.()), metadataChanged: installSharedMetadata, remoteIdentityChanged: () => cobreFeatures.refreshDiscovery?.() }) || {}; } catch (e) { console.error('cobre-id', e); }
 try {
-  cobreFeatures = require('./features-main')({ app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin: () => win, fromPlayer, authorizeHostGrant: (token) => cobreIdentity.validateHostGrant?.(token), H: { fetchOnline, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB, mediaUrl } }) || {};
+  cobreFeatures = require('./features-main')({ app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin: () => win, fromPlayer, authorizeHostGrant: (token) => cobreIdentity.validateHostGrant?.(token), H: { fetchOnline, applySharedMetadata, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB, mediaUrl } }) || {};
 } catch (e) { console.error('features-main', e); }
 try { require('./update-main')({ app, ipcMain, getWin: () => win }); } catch (e) { console.error('cobre-updater', e); }
 

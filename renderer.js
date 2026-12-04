@@ -332,7 +332,7 @@ const icon = (id) => `<svg><use href="#i-${id}"/></svg>`;
 
 const covs = new Map();
 const getCover = (t) => {
-  const k = t.artist + '|' + t.album + (t.album ? '' : t.path);
+  const k = (t.albumEditionId || t.artist + '|' + t.album + (t.album ? '' : t.path)) + '|' + (t.coverRevision || '');
   const existing = covs.get(k);
   if (existing) { covs.delete(k); covs.set(k, existing); return existing; }
   const cover = api.cover(t.path, t.artist, t.album, net).catch((e) => { console.error(e); return null; });

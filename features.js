@@ -1016,6 +1016,30 @@ menuFor = function (tracks, o = {}) {
   return items;
 };
 FXH('overrides', () => {
+  api.ipc.on('library-edits:changed', async () => {
+    covs.clear();
+    const dir = localStorage.dir, run = libraryLoad;
+    if (!dir || !lib.length) return;
+    const rows = await api.cached(dir).catch(() => null);
+    if (!rows?.length || dir !== localStorage.dir || run !== libraryLoad) return;
+    const fresh = new Map(rows.map(track => [track.path, track]));
+    for (const track of lib) {
+      const record = fresh.get(track.path);
+      if (!record) continue;
+      delete track._orig;
+      delete track._ov;
+      delete track.coverRevision;
+      Object.assign(track, record);
+    }
+    ovLib = null;
+    resortLib();
+    if (scope.album) {
+      const first = scope.album.tracks[0];
+      scope.album = first ? albums().find(group => group.key === albumGroupKey(first)) || scope.album : null;
+    }
+    render();
+    if (cur()) mark();
+  });
   api.ipc.invoke('ovLoad').then((m) => { ovMap = m || {}; ovLib = null; render(); });
   api.ipc.invoke('bonusLoad').then((m) => { bonusMap = m || {}; render(); });
 });

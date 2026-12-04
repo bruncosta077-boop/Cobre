@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.36.0 — Correções compartilhadas
+
+- O Desktop recebe os metadados e as capas publicados pelo Mobile na Conta Cobre e os apresenta na biblioteca e no catálogo usado pelos aparelhos autorizados.
+- IDs de faixa e de edição preservam álbuns com o mesmo nome. Os arquivos de música continuam no computador.
+
 ## 3.35.2 — Arraste livre no carrossel
 
 - Os discos acompanham o mouse durante o arraste. Segurar perto das bordas acelera aos poucos a passagem por vários álbuns.

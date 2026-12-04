@@ -94,6 +94,10 @@ class CobreIdClient {
   exchangeConnect(body) {
     return this._auth('POST', '/v1/connect/receiver', body);
   }
+  exchangeLibraryEdits(body) {
+    return this._auth('POST', '/v1/library-edits', body);
+  }
+
   exchangeCollection(body) {
     return this._auth('POST', '/v1/collection', body);
   }
