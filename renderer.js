@@ -1638,39 +1638,22 @@ setTimeout(monthlyCheck, 8000);
 
 let pls = [], rank = false, toastT;
 const savePls = () => api.plSave(pls);
-const BUILTIN = [
-  { id: 'b-mes', name: 'Mais ouvidas do mês', builtin: true, smart: { plays: 'month', order: 'plays', limit: 100 } },
-  { id: 'b-nota', name: 'Bem avaliadas (4★ ou mais)', builtin: true, smart: { stars: 4, order: 'random', limit: 200 } },
-  { id: 'b-nunca', name: 'Nunca ouvidas', builtin: true, smart: { unplayed: true, order: 'random', limit: 100 } },
-  { id: 'b-novas', name: 'Adicionadas nos últimos 30 dias', builtin: true, smart: { recent: 30, order: 'recent', limit: 200 } },
-  { id: 'b-hires', name: 'Hi-Res', builtin: true, smart: { hires: true, order: 'random', limit: 200 } }
-];
+const { builtinPlaylists: BUILTIN, smartPlaylistState, evaluateSmartPlaylist } = window.CobreSmartPlaylists;
 const allPls = () => [...BUILTIN, ...pls];
 const bpMap = { lib: null, m: new Map() };
 const byPath = () => (bpMap.lib === lib ? bpMap.m : Object.assign(bpMap, { lib, m: new Map(lib.map((t) => [t.path, t])) }).m);
 
-function smartTracks(rule) {
-  const all = new Map(), mo = new Map();
-  plays.forEach((p) => all.set(p.p, (all.get(p.p) || 0) + 1));
-  monthPlays().forEach((p) => mo.set(p.p, (mo.get(p.p) || 0) + 1));
-  let out = lib.filter((t) => {
-    if (rule.genre && (t.genre || 'Sem gênero') !== rule.genre) return false;
-    if (rule.fmt && t.fmt !== rule.fmt) return false;
-    if (rule.yfrom && (t.year || 0) < rule.yfrom) return false;
-    if (rule.yto && (!t.year || t.year > rule.yto)) return false;
-    if (rule.stars && (revs[t.artist + '|' + t.album]?.stars || 0) < rule.stars) return false;
-    if (rule.hires && !t.hr) return false;
-    if (rule.unplayed && all.has(t.path)) return false;
-    if (rule.recent && Date.now() - (t.mtime || 0) > rule.recent * 864e5) return false;
-    if (rule.plays === 'month' && !mo.has(t.path)) return false;
-    return true;
-  });
-  if (rule.order === 'plays') out.sort((a, b) => (mo.get(b.path) || 0) - (mo.get(a.path) || 0));
-  else if (rule.order === 'recent') out.sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
-  else if (rule.order === 'random') out = shuffled(out);
-  return out.slice(0, rule.limit || 200);
+let smartEvaluation;
+function smartTracks(playlist) {
+  const now = Date.now();
+  const minute = Math.floor(now / 60_000);
+  if (smartEvaluation?.plays !== plays || smartEvaluation.count !== plays.length ||
+      smartEvaluation.reviews !== revs || smartEvaluation.minute !== minute) {
+    smartEvaluation = { plays, count: plays.length, reviews: revs, minute, state: smartPlaylistState(plays, revs, now) };
+  }
+  return evaluateSmartPlaylist(playlist, lib, smartEvaluation.state);
 }
-const plTracks = (p) => (p.smart ? smartTracks(p.smart) : p.paths.map((x) => byPath().get(x)).filter(Boolean));
+const plTracks = (p) => (p.smart ? smartTracks(p) : p.paths.map((x) => byPath().get(x))).filter(Boolean);
 function plHead(pl, v) {
   if (!pl) return '';
   const dur = v.reduce((s, t) => s + (t.dur || 0), 0);

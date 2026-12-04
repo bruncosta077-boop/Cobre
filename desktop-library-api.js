@@ -1,5 +1,75 @@
 'use strict';
 
+(() => {
+const DAY = 864e5;
+const builtinPlaylists = [
+  { id: 'b-mes', name: 'Mais ouvidas do mês', builtin: true, smart: { plays: 'month', order: 'plays', limit: 100 } },
+  { id: 'b-nota', name: 'Bem avaliadas (4★ ou mais)', builtin: true, smart: { stars: 4, order: 'random', limit: 200 } },
+  { id: 'b-nunca', name: 'Nunca ouvidas', builtin: true, smart: { unplayed: true, order: 'random', limit: 100 } },
+  { id: 'b-novas', name: 'Adicionadas nos últimos 30 dias', builtin: true, smart: { recent: 30, order: 'recent', limit: 200 } },
+  { id: 'b-hires', name: 'Hi-Res', builtin: true, smart: { hires: true, order: 'random', limit: 200 } },
+];
+
+function smartPlaylistState(plays, reviews, now = Date.now()) {
+  const all = new Set(), month = new Map();
+  const date = new Date(now);
+  const since = new Date(date.getFullYear(), date.getMonth(), 1).getTime();
+  if (Array.isArray(plays)) for (const play of plays) {
+    if (typeof play?.p !== 'string') continue;
+    all.add(play.p);
+    if (play.t >= since) month.set(play.p, (month.get(play.p) || 0) + 1);
+  }
+  return { all, month, reviews: reviews || {}, now };
+}
+
+function comparePlaylistTracks(a, b) {
+  const name = (t) => (t.artist || '') + (t.album || '');
+  return name(a).localeCompare(name(b), 'pt-BR') || (a.no || 0) - (b.no || 0) ||
+    (a.title || '').localeCompare(b.title || '', 'pt-BR') || (a.id ?? 0) - (b.id ?? 0) ||
+    (a.path || '').localeCompare(b.path || '', 'pt-BR');
+}
+
+function playlistRank(value) {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
+  return (hash ^ (hash >>> 13)) >>> 0;
+}
+
+function evaluateSmartPlaylist(playlist, tracks, { all, month, reviews, now }) {
+  const rule = playlist.smart;
+  if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return [];
+  const matches = tracks.filter((t) => {
+    if (rule.genre && (t.genre || 'Sem gênero') !== rule.genre) return false;
+    if (rule.fmt && t.fmt !== rule.fmt) return false;
+    if (rule.yfrom && (t.year || 0) < rule.yfrom) return false;
+    if (rule.yto && (!t.year || t.year > rule.yto)) return false;
+    if (rule.stars && (reviews[t.artist + '|' + t.album]?.stars || 0) < rule.stars) return false;
+    if (rule.hires && !t.hr) return false;
+    if (rule.unplayed && all.has(t.path)) return false;
+    if (rule.recent && now - (t.mtime || 0) > rule.recent * DAY) return false;
+    if (rule.plays === 'month' && !month.has(t.path)) return false;
+    return true;
+  });
+  const limit = rule.limit || 200;
+  if (rule.order === 'random') {
+    const seed = playlist.id + '|' + Math.floor(now / DAY) + '|';
+    return matches.map((track) => ({ track, rank: playlistRank(seed + (track.id ?? track.path)) }))
+      .sort((a, b) => a.rank - b.rank || comparePlaylistTracks(a.track, b.track))
+      .slice(0, limit).map(({ track }) => track);
+  }
+  if (rule.order === 'plays') matches.sort((a, b) => (month.get(b.path) || 0) - (month.get(a.path) || 0) || comparePlaylistTracks(a, b));
+  else if (rule.order === 'recent') matches.sort((a, b) => (b.mtime || 0) - (a.mtime || 0) || comparePlaylistTracks(a, b));
+  else matches.sort(comparePlaylistTracks);
+  return matches.slice(0, limit);
+}
+
+const smartPlaylists = { builtinPlaylists, smartPlaylistState, evaluateSmartPlaylist };
+if (typeof module === 'undefined' || !module.exports) {
+  window.CobreSmartPlaylists = smartPlaylists;
+  return;
+}
+
 const crypto = require('node:crypto');
 const path = require('node:path');
 
@@ -63,13 +133,14 @@ function publicLibraryTrack(track, id) {
   };
 }
 
-function publicLibraryPlaylists(stored, trackIds) {
+function publicLibraryPlaylists(stored, trackIds, smart) {
   const playlists = [];
   const seen = new Set();
   let remaining = 12_000;
   let limited = false;
-  for (const playlist of Array.isArray(stored) ? stored : []) {
-    if (!playlist || playlist.smart || !Array.isArray(playlist.paths)) continue;
+  const local = Array.isArray(stored) ? stored : [];
+  for (const playlist of smart ? [...local, ...builtinPlaylists] : local) {
+    if (!playlist || (playlist.smart ? !smart : !Array.isArray(playlist.paths))) continue;
     const { id } = playlist;
     const name = typeof playlist.name === 'string' ? playlist.name.trim().slice(0, 120) : '';
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(id) || !name || seen.has(id)) continue;
@@ -80,7 +151,8 @@ function publicLibraryPlaylists(stored, trackIds) {
     const limit = Math.min(2_000, remaining);
     const ids = [];
     let missing = 0;
-    for (const file of playlist.paths) {
+    const files = playlist.smart ? evaluateSmartPlaylist(playlist, smart.tracks, smart.state).map((t) => t.path) : playlist.paths;
+    for (const file of files) {
       const trackId = trackIds.get(file);
       if (trackId === undefined) missing++;
       else if (ids.length < limit) ids.push(trackId);
@@ -89,7 +161,7 @@ function publicLibraryPlaylists(stored, trackIds) {
         break;
       }
     }
-    playlists.push({ id, name, trackIds: ids, missing });
+    playlists.push({ id, name, trackIds: ids, missing, ...(playlist.smart ? { smart: true } : {}) });
     seen.add(id);
     remaining -= ids.length;
   }
@@ -223,7 +295,9 @@ function overlayTrackMetadata(track, patch) {
 }
 
 module.exports = {
+  ...smartPlaylists,
   albumEditionId, discNumberFromFolder, publicLibraryTrack, publicLibraryPlaylists, desktopAudioHeaders,
   serializeLibraryCatalog, catalogChanges, matchesCatalogRevision,
   albumRepair: { id, key, quote, trackHint, releaseId, editionSummary, editionTracks, matchEdition, overlayTrackMetadata },
 };
+})();

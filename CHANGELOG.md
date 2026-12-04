@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.37.0 — Playlists inteligentes nos aparelhos
+
+- As playlists inteligentes do Desktop, incluindo as predefinidas, aparecem nos aparelhos autorizados. O catálogo leva os IDs das faixas na ordem calculada pelo Desktop.
+- A seleção é recalculada quando a biblioteca, as avaliações ou as escutas mudam. A ordem aleatória é compartilhada durante o dia e muda diariamente.
+
 ## 3.36.1 — Suporte a capas de álbuns
 
 - O Desktop procura capas embutidas em outras faixas da mesma edição, para a própria biblioteca e para Mobile e TV. Capas que faltaram temporariamente podem ser carregadas mais tarde.

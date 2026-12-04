@@ -119,3 +119,37 @@ test('audio stream reports the original format and actual preparation without lo
   });
   assert.deepEqual(desktopAudioHeaders({}, false), { 'X-Cobre-Audio-Preparation': 'original' });
 });
+
+test('shares the same filtered smart playlist and keeps its rule data local', () => {
+  const { smartPlaylistState, evaluateSmartPlaylist } = require('./desktop-library-api');
+  const now = new Date(2026, 10, 12, 12).getTime();
+  const tracks = [
+    { id: 31, path: 'a.flac', artist: 'Banda', album: 'Disco', title: 'A', genre: 'Rock', fmt: 'FLAC', year: 1992, mtime: now - 2000 },
+    { id: 32, path: 'b.flac', artist: 'Banda', album: 'Disco', title: 'B', genre: 'Rock', fmt: 'FLAC', year: 1992, mtime: now - 1000 },
+    { id: 33, path: 'c.flac', artist: 'Outra banda', album: 'Disco', title: 'C', genre: 'Rock', fmt: 'FLAC', year: 1997, mtime: now - 500 },
+    { id: 34, path: 'd.m4a', artist: 'Banda', album: 'Disco', title: 'D', genre: 'Rock', fmt: 'ALAC', year: 1995, mtime: now - 300 },
+  ];
+  const playlist = { id: 'rock-90', name: 'Rock dos anos 90', smart: {
+    genre: 'Rock', fmt: 'FLAC', yfrom: 1990, yto: 1999, stars: 4, order: 'recent', limit: 20,
+  } };
+  const state = smartPlaylistState([{ p: 'a.flac', t: now - 365 * 864e5 }, { p: 'b.flac', t: now }],
+    { 'Banda|Disco': { stars: 4 } }, now);
+  const direct = evaluateSmartPlaylist(playlist, tracks, state).map(track => track.id);
+  assert.deepEqual(direct, [32, 31]);
+  const map = new Map(tracks.map(t => [t.path, t.id]));
+  const shared = publicLibraryPlaylists([playlist], map, { tracks, state });
+  assert.deepEqual(shared.playlists[0], { id: playlist.id, name: playlist.name, trackIds: direct, missing: 0, smart: true });
+  assert.deepEqual(shared.playlists.find(p => p.id === 'b-mes').trackIds, [32]);
+});
+
+test('keeps randomized smart playlist order consistent for the same day and tracks', () => {
+  const { smartPlaylistState, evaluateSmartPlaylist } = require('./desktop-library-api');
+  const tracks = Array.from({ length: 36 }, (_, id) => ({ id, path: String(id), title: 'Faixa ' + id }));
+  const playlist = { id: 'mixed', smart: { order: 'random', limit: 36 } };
+  const today = Date.UTC(2026, 11, 4);
+  const order = (rows, date) => evaluateSmartPlaylist(playlist, rows, smartPlaylistState([], {}, date)).map(t => t.id);
+  const first = order(tracks, today);
+  assert.deepEqual(order([...tracks].reverse(), today + 600_000), first);
+  assert.deepEqual(order(tracks.slice(1), today), first.filter(id => id !== 0));
+  assert.notDeepEqual(order(tracks, today + 864e5), first);
+});

@@ -6,7 +6,7 @@ const { createDesktopPairingUri } = require('./desktop-pairing-qr');
 const { createDiscoveryService, findTailscaleIPv4 } = require('./desktop-discovery');
 const { sendAudioRange } = require('./byte-range');
 const { createHostGrantAuthorizer } = require('./host-grant-access');
-const { publicLibraryPlaylists, serializeLibraryCatalog, catalogChanges, matchesCatalogRevision, desktopAudioHeaders, albumRepair: repair } = require('./desktop-library-api');
+const { smartPlaylistState, publicLibraryPlaylists, serializeLibraryCatalog, catalogChanges, matchesCatalogRevision, desktopAudioHeaders, albumRepair: repair } = require('./desktop-library-api');
 module.exports = function (X) {
   const { app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin, fromPlayer, H } = X;
   const { fetchOnline, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB } = H;
@@ -293,11 +293,19 @@ module.exports = function (X) {
   const catalogHistory = new Map();
   function catalogFor(library, includePlaylists) {
     if (!includePlaylists) return library.catalog ??= serializeLibraryCatalog(library.tracks);
-    const stamp = fileRevision(ud('playlists.json'));
+    const now = Date.now();
+    const stamp = ['playlists.json', 'plays.json', 'reviews.json'].map((name) => fileRevision(ud(name)))
+      .concat(Math.floor(now / 60_000)).join('|');
     if (library.playlistCatalog?.stamp !== stamp) {
-      const playlists = publicLibraryPlaylists(readJ('playlists.json', []), library.byPath);
+      const state = smartPlaylistState(readJ('plays.json', []), readJ('reviews.json', {}), now);
+      const playlists = publicLibraryPlaylists(readJ('playlists.json', []), library.byPath, { tracks: library.tracks, state });
+      const signature = JSON.stringify(playlists);
+      if (library.playlistCatalog?.signature === signature) {
+        library.playlistCatalog.stamp = stamp;
+        return library.playlistCatalog;
+      }
       const catalog = serializeLibraryCatalog(library.tracks, playlists);
-      library.playlistCatalog = { stamp, ...catalog };
+      library.playlistCatalog = { stamp, signature, ...catalog };
       if (catalog.revision) {
         catalogHistory.delete(catalog.etag);
         catalogHistory.set(catalog.etag, catalog.revision);
