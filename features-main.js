@@ -394,13 +394,19 @@ module.exports = function (X) {
     const kind = m ? m[1] : v1?.[2], trackId = m ? +m[2] : v1 ? +v1[1] : -1, t = byId.get(trackId);
     if (!t) { res.writeHead(404); return res.end(); }
     if (kind === 'cover') {
-      const k = t.albumEditionId || t.artist + '|' + t.album;
-      let b = !t.coverRevision && rcache.get(k);
-      if (t.coverRevision || !rcache.has(k)) {
-        const c = await curCover(t.path, t.artist, t.album, t.albumEditionId);
-        b = c.img && !c.img.isEmpty() ? c.img.resize({ width: 320 }).toJPEG(80) : null;
-        if (!t.coverRevision) rcache.set(k, b);
+      const k = JSON.stringify([t.albumEditionId, t.albumArtist || t.artist, t.album, t.album ? '' : t.path, t.coverRevision]);
+      let entry = rcache.get(k);
+      rcache.delete(k);
+      if (!entry || entry.until <= Date.now()) {
+        const found = curCover(t.path, t.artist, t.album, t.albumEditionId).then((c) =>
+          c.img && !c.img.isEmpty() ? c.img.resize({ width: 320 }).toJPEG(80) : null);
+        entry = { found, until: Infinity };
+        found.then((bytes) => { entry.until = Date.now() + (bytes ? 5 * 60_000 : 25_000); },
+          () => { if (rcache.get(k) === entry) rcache.delete(k); });
       }
+      rcache.set(k, entry);
+      if (rcache.size > 384) rcache.delete(rcache.keys().next().value);
+      const b = await entry.found;
       if (!b) { res.writeHead(404); return res.end(); }
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': v1 ? 'private, max-age=86400' : 'max-age=86400' }); return res.end(b);
     }

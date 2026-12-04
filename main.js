@@ -288,6 +288,7 @@ function readCache(dir) {
 
 let sharedMetadata = { revision: -1, tracks: new Map(), covers: new Map() };
 const sharedEditionByPath = new Map();
+let embeddedArtworkIndex;
 const sharedCoverCache = new Map();
 const sharedCoverRequests = new Map();
 
@@ -469,6 +470,50 @@ function folderArt(dir) {
   return best ? path.join(dir, best) : null;
 }
 
+function embeddedArtworkPaths(file, edition) {
+  if (!edition) return [file];
+  try {
+    const { ino, mtimeNs, size } = fs.statSync(LIB(), { bigint: true });
+    const revision = [ino, mtimeNs, size].join(':');
+    if (embeddedArtworkIndex?.revision !== revision) {
+      const byPath = new Map(), groups = new Map();
+      for (const track of readLibrary().tracks || []) {
+        if (!track.albumEditionId || typeof track.album !== 'string' || !track.album.trim() || !track.path) continue;
+        const key = JSON.stringify([track.albumEditionId, String(track.albumArtist || track.artist || '').trim().toLowerCase(),
+          track.album.trim().toLowerCase()]);
+        const files = groups.get(key) || [];
+        if (!groups.has(key)) groups.set(key, files);
+        files.push(track.path);
+        byPath.set(track.path, files);
+      }
+      embeddedArtworkIndex = { revision, byPath };
+    }
+    const siblings = embeddedArtworkIndex.byPath.get(file);
+    if (!siblings) return [file];
+    const candidates = [file];
+    for (const sibling of siblings) {
+      if (sibling !== file) candidates.push(sibling);
+      if (candidates.length >= 12) break;
+    }
+    return candidates;
+  } catch {
+    return [file];
+  }
+}
+
+async function readEmbeddedArtwork(file, edition) {
+  for (const candidate of embeddedArtworkPaths(file, edition)) {
+    try {
+      const pictures = (await mm.parseFile(candidate)).common.picture || [];
+      for (const picture of pictures) {
+        const image = nativeImage.createFromBuffer(Buffer.from(picture.data));
+        if (!image.isEmpty()) return { image, file: candidate, data: picture.data };
+      }
+    } catch {}
+  }
+  return null;
+}
+
 ipcMain.handle('albumCover', async (_e, p, artist, album, net) => {
   try {
     const shared = await getSharedCover(sharedEditionByPath.get(p));
@@ -482,10 +527,9 @@ ipcMain.handle('albumCover', async (_e, p, artist, album, net) => {
     const f = path.join(CDIR(), h + '.jpg');
     const ok = () => mediaUrl(f);
     if (fs.existsSync(f)) return ok();
-    try {
-      const pic = (await mm.parseFile(p)).common.picture?.[0];
-      if (pic) { fs.writeFileSync(f, Buffer.from(pic.data)); return ok(); }
-    } catch {}
+    const picture = await readEmbeddedArtwork(p, sharedEditionByPath.get(p));
+    if (picture?.file === p) { fs.writeFileSync(f, Buffer.from(picture.data)); return ok(); }
+    if (picture) return picture.image.resize({ width: Math.min(640, picture.image.getSize().width) }).toDataURL();
     if (net && album && artist && !fs.existsSync(f + '.none')) {
       const r = await queued(() => fromNet(artist, album, f));
       if (r) return ok();
@@ -621,7 +665,7 @@ async function curCover(p, artist, album, edition = sharedEditionByPath.get(p)) 
   if (!file && fs.existsSync(path.join(CDIR(), hash + '.jpg'))) file = path.join(CDIR(), hash + '.jpg');
   let img = await getSharedCover(edition) || (file ? nativeImage.createFromPath(file) : null);
   if (!img || img.isEmpty()) {
-    try { const pic = (await mm.parseFile(p)).common.picture?.[0]; if (pic) img = nativeImage.createFromBuffer(Buffer.from(pic.data)); } catch {}
+    img = (await readEmbeddedArtwork(p, edition))?.image || null;
   }
   const s = img && !img.isEmpty() ? img.getSize() : { width: 0, height: 0 };
   return { img, hash, w: s.width, ht: s.height };

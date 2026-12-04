@@ -337,6 +337,7 @@ const getCover = (t) => {
   if (existing) { covs.delete(k); covs.set(k, existing); return existing; }
   const cover = api.cover(t.path, t.artist, t.album, net).catch((e) => { console.error(e); return null; });
   covs.set(k, cover);
+  void cover.then((url) => { if (!url && covs.get(k) === cover) covs.delete(k); });
   if (covs.size > 160) covs.delete(covs.keys().next().value);
   return cover;
 };

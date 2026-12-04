@@ -1,5 +1,9 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.36.1 — Suporte a capas de álbuns
+
+- O Desktop procura capas embutidas em outras faixas da mesma edição, para a própria biblioteca e para Mobile e TV. Capas que faltaram temporariamente podem ser carregadas mais tarde.
+
 ## 3.36.0 — Correções compartilhadas
 
 - O Desktop recebe os metadados e as capas publicados pelo Mobile na Conta Cobre e os apresenta na biblioteca e no catálogo usado pelos aparelhos autorizados.
