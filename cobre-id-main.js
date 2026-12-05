@@ -3,7 +3,7 @@
 // Não altera a interface principal.
 const path = require('path'), fs = require('fs'), os = require('os');
 const { randomUUID } = require('node:crypto');
-const { CobreIdClient } = require('./cobre-id-client');
+const { CobreIdClient, PhoneLibrary } = require('./cobre-id-client');
 
 let client = null, win = null, hb = null, promptTimer = null, ctx = null;
 let link = { ok: false, text: 'Desconectado' };
@@ -143,7 +143,7 @@ function init(c) {
   const stopBeat = () => { if (hb) clearInterval(hb); hb = null; };
 
   const wrap = (fn) => async (_e, ...a) => { try { return { ok: true, data: await fn(...a) }; } catch (e) { return { ok: false, code: e.code || 'error', error: e.message }; } };
-  const phone = new (require('./phone-library').PhoneLibrary)((id) => make()._auth('POST', '/v1/mobile-library/grant', { id }));
+  const phone = new PhoneLibrary((id) => make()._auth('POST', '/v1/mobile-library/grant', { id }));
   const phoneOnly = (fn) => (event, ...args) => c.fromPlayer?.(event)
     ? wrap(fn)(event, ...args) : { ok: false, error: 'Abra Conexões no Cobre Desktop.' };
   ipcMain.handle('cid:phone-sources', phoneOnly(async () => {

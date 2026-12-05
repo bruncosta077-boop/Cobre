@@ -1,6 +1,6 @@
 # Histórico de versões — Cobre Desktop
 
-## 3.42.0 — Biblioteca unificada
+## 3.42.1 — Biblioteca unificada
 
 - Adicione a pasta compartilhada pelo celular em **Conexões** para vê-la junto com os álbuns do computador.
 - Quando as duas fontes têm a mesma edição, aparece um álbum com prioridade para a cópia do computador. O menu do álbum também oferece **Tocar pelo celular**.

@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { matchEditions } = require('../catalog-editions');
+const { matchEditions } = require('../desktop-library-api');
 
 const opening = { title: 'Introdução', year: 1994, no: 1, disc: 1, dur: 72, album: 'Coleção', artist: 'Grupo' };
 const closing = { ...opening, title: 'Encerramento', disc: 2, dur: 180 };

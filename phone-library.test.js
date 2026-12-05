@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { X509Certificate, randomUUID } = require('node:crypto');
 const { rootCertificates } = require('node:tls');
-const { PhoneLibrary } = require('./phone-library');
+const { PhoneLibrary } = require('./cobre-id-client');
 
 test('renew a changed Wi-Fi address only for the same share and pinned certificate', async () => {
   const cert = new X509Certificate(rootCertificates[0]);
