@@ -1,9 +1,9 @@
 # Histórico de versões — Cobre Desktop
 
-## 3.42.3 — Controles de letra e fila
+## 3.42.4 — Controles de letra e fila
 
-- Um único botão de letra na barra do player abre a letra na Biblioteca ou alterna o visual em **Tocando agora**, tela cheia e modo Cinema.
-- A fila abre em qualquer um desses modos. Feche pelo mesmo botão ou por **Esc** para voltar à tela anterior com a música no mesmo ponto.
+- O botão de letra aparece uma única vez e só quando há letra disponível ou quando serve para fechá-la.
+- O botão da fila aparece quando há uma faixa na fila ou quando a fila está aberta. Funciona na Biblioteca, em **Tocando agora**, em tela cheia e no modo Cinema. Feche pelo mesmo botão ou por **Esc** para voltar à tela anterior com a música no mesmo ponto.
 - Em janelas compactas, a capa e a letra permanecem lado a lado, com espaço para ler.
 
 ## 3.42.1 — Biblioteca unificada

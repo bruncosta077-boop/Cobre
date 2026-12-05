@@ -990,7 +990,17 @@ function mark() {
   const t = cur(), nx = q[pos + 1], n = q.length - pos - 1;
   $('#left').textContent = !t ? '' : n === 0 ? 'Última faixa' : n === 1 ? 'Falta 1 faixa' : `Faltam ${n} faixas`;
   $('#nx').innerHTML = nx ? `Próxima: <b>${esc(nx.title)}</b> · ${esc(nx.artist)}` : '';
+  syncQueueButton();
   if (tab === 'q') renderQueue();
+}
+
+function syncQueueButton() {
+  const open = tab === 'q', button = $('#qb');
+  button.hidden = !open && !cur();
+  button.classList.toggle('on', open);
+  button.setAttribute('aria-expanded', String(open));
+  button.title = open ? 'Fechar fila' : 'Abrir fila';
+  button.setAttribute('aria-label', button.title);
 }
 
 function go(t, d, X, start) {
@@ -1735,9 +1745,9 @@ function syncLyricsButton() {
   const player = usesPlayerLyrics();
   const mode = $('#np').dataset.presentation;
   const visible = player ? tab !== 'q' && mode !== 'art' : tab === 'lyr';
-  button.disabled = player && !hasLyrics;
+  button.hidden = !hasLyrics && !visible;
   button.classList.toggle('on', visible);
-  const label = button.disabled ? 'Letra indisponível' : !visible ? 'Mostrar letra' :
+  const label = !visible ? 'Mostrar letra' :
     cinema && mode === 'split' ? 'Ver só a letra' : 'Ocultar letra';
   button.title = label;
   button.setAttribute('aria-label', label);

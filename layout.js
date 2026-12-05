@@ -17,12 +17,7 @@
       b.classList.toggle('on', on);
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
-    const queueOpen = tab === 'q';
-    const queueButton = $('#qb'), queueLabel = queueOpen ? 'Fechar fila' : 'Abrir fila';
-    queueButton.classList.toggle('on', queueOpen);
-    queueButton.setAttribute('aria-expanded', String(queueOpen));
-    queueButton.setAttribute('aria-label', queueLabel);
-    queueButton.title = queueLabel;
+    syncQueueButton();
     syncLyricsButton();
     const sc = typeof scope === 'object' && scope ? scope : {};
     $('#ptitle').textContent = tab === 'q' ? 'Fila' : tab === 'lyr' ? 'Letra' : (sc.artist || sc.genre || LABEL[mode] || 'Biblioteca');
