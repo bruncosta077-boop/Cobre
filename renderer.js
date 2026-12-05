@@ -1365,7 +1365,11 @@ $('#shuf').onclick = (e) => {
 };
 $('#rep').onclick = (e) => { repeat = !repeat; e.currentTarget.classList.toggle('on', repeat); };
 $('#fsb').onclick = () => api.fullscreen();
-api.onFs((v) => { if (cinema) { if (!v) setCinema(false); return; } document.body.classList.toggle('fs', v); if (v && tab === 'lib') { tab = 'q'; show(); } });
+api.onFs((v) => {
+  if (cinema) { if (!v) setCinema(false); return; }
+  document.body.classList.toggle('fs', v);
+  applyCly();
+});
 addEventListener('keydown', (e) => {
   if (e.key === 'F11') { e.preventDefault(); api.fullscreen(); }
   else if (e.key === 'Escape') { if (!$('#an').hidden) { $('#an').hidden = true; anAbort = true; } else if (!$('#cfm').hidden) $('#cfm')._done(false); else if (!$('#ctx').hidden) $('#ctx').hidden = true; else if (!$('#big').hidden) $('#big').hidden = true; else if (!$('#pop').hidden) $('#pop').hidden = true; else api.fullscreen(false); }
@@ -1725,19 +1729,29 @@ $('#grid').addEventListener('click', (e) => { if (held) { e.stopPropagation(); e
 
 let anAbort = false, clyN = ['1', '2'].includes(localStorage.cly) ? Number(localStorage.cly) : 0;
 let npLyrics = localStorage.npLyrics !== '0';
+const usesPlayerLyrics = () => document.body.matches('.np, .fs, .cin');
+function syncLyricsButton() {
+  const button = $('#lyrb');
+  const player = usesPlayerLyrics();
+  const mode = $('#np').dataset.presentation;
+  const visible = player ? tab !== 'q' && mode !== 'art' : tab === 'lyr';
+  button.disabled = player && !hasLyrics;
+  button.classList.toggle('on', visible);
+  const label = button.disabled ? 'Letra indisponível' : !visible ? 'Mostrar letra' :
+    cinema && mode === 'split' ? 'Ver só a letra' : 'Ocultar letra';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-controls', player ? 'clyr' : 'lyr');
+  if (cinema && tab !== 'q') button.removeAttribute('aria-pressed');
+  else button.setAttribute('aria-pressed', String(visible));
+}
 function applyCly() {
   const choice = cinema ? clyN : Number(npLyrics);
   const mode = hasLyrics ? choice : 0;
   $('#np').dataset.presentation = ['art', 'split', 'lyrics'][mode];
-  const panel = $('#clyr'), button = $('#cly');
+  const panel = $('#clyr');
   panel.hidden = mode === 0;
-  button.disabled = !hasLyrics;
-  const label = !hasLyrics ? 'Letra indisponível' : mode === 0 ? 'Mostrar letra' :
-    cinema && mode === 1 ? 'Ver só a letra' : 'Ocultar letra';
-  button.title = label;
-  button.setAttribute('aria-label', label);
-  if (cinema) button.removeAttribute('aria-pressed');
-  else button.setAttribute('aria-pressed', String(mode > 0));
+  syncLyricsButton();
   if (mode > 0) requestAnimationFrame(() => {
     const active = panel.querySelector('.ln.on');
     if (active && panel.clientHeight) panel.scrollTop = active.offsetTop - (panel.clientHeight - active.offsetHeight) / 2;
@@ -1748,12 +1762,13 @@ function setNpLyrics(on) {
   localStorage.npLyrics = on ? '1' : '0';
   applyCly();
 }
-$('#cly').onclick = () => {
-  if (!cinema) { setNpLyrics(!npLyrics); return; }
-  clyN = (clyN + 1) % 3;
+function changePlayerLyrics(showLyrics = false) {
+  if (!hasLyrics) return;
+  if (!cinema) { setNpLyrics(showLyrics || !npLyrics); return; }
+  clyN = showLyrics ? clyN || 1 : (clyN + 1) % 3;
   localStorage.cly = clyN;
   applyCly();
-};
+}
 $('#cvl').oninput = (e) => { $('#vol').value = e.target.value; $('#vol').oninput({ target: $('#vol') }); fill(e.target); };
 $('#clyr').onclick = (e) => { const p = e.target.closest('.ln'); if (p && synced) audio.currentTime = lines[p.dataset.i].t; };
 
@@ -2170,7 +2185,11 @@ function applyLy() {
   if (localStorage.lyst) document.body.classList.add('ly-' + localStorage.lyst);
   if (localStorage.lysz) document.body.classList.add('ly-' + localStorage.lysz);
 }
-function idleKick() { document.body.classList.remove('idle'); clearTimeout(idleT); if (cinema) idleT = setTimeout(() => document.body.classList.add('idle'), 3000); }
+function idleKick() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleT);
+  if (cinema && tab !== 'q') idleT = setTimeout(() => document.body.classList.add('idle'), 3000);
+}
 function sizeCv() {
   const size = Math.min(960, Math.round(cv.clientWidth));
   if (size > 50 && (cv.width !== size || cv.height !== size)) cv.width = cv.height = size;

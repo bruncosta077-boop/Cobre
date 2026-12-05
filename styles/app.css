@@ -165,7 +165,8 @@ header>button:not(.tab) svg{width:18px;height:18px}
   background:radial-gradient(70% 90% at 22% 50%,color-mix(in srgb,var(--cu) 13%,transparent),transparent 70%),var(--bg);
   opacity:0;visibility:hidden;transform:translateY(14px);
   transition:opacity var(--t-base) var(--ease-warm),transform var(--t-slow) var(--ease-warm),visibility 0s linear var(--t-slow)}
-body.np #np,body.fs #np,body.cin #np{opacity:1;visibility:visible;transform:none;transition:opacity var(--t-base) var(--ease-warm),transform var(--t-slow) var(--ease-warm),visibility 0s}
+body:is(.np,.fs,.cin):not([data-tab=q]) #np{opacity:1;visibility:visible;transform:none;transition:opacity var(--t-base) var(--ease-warm),transform var(--t-slow) var(--ease-warm),visibility 0s}
+body[data-tab=q] #np{transition:none}
 .np-art{display:contents}
 #cw{position:relative;justify-self:center;width:min(100%,calc(100vh - 230px),560px)}
 /* a capa é quadrada (mostra a arte inteira): moldura fina externa e reflexo no canto superior esquerdo */
@@ -212,8 +213,7 @@ body.cvvon #cover{display:none}
 #cinbar svg{width:18px;height:18px}
 #cinbar button{width:34px;height:34px;padding:0}
 #cinbar button:not(:disabled):hover{background:var(--hover)}
-#cinbar #cly[aria-pressed=true]{color:var(--accent-ink)}
-#cinbar>svg,#cvl,body:not(.cin) #cvz{display:none}
+#cinbar>svg,#cvl,body:not(.cin) #cinbar{display:none}
 
 #np[data-presentation=art]{grid-template:minmax(0,1fr) auto/minmax(0,1fr);justify-items:center;align-items:center;gap:clamp(8px,2vh,22px);
   padding:clamp(38px,5vh,58px) clamp(18px,4vw,56px) clamp(16px,4vh,42px);
@@ -808,7 +808,7 @@ body:has(#play[aria-label="Pausar"]) .row.cur .n::before{animation:bars 1.1s var
 /* ---------------------------------------------------------------- tela cheia: "Tocando agora" ocupando a janela */
 body.fs,body.cin{grid-template-columns:minmax(0,1fr);grid-template-areas:"main" "bar"}
 body.fs #side,body.cin #side{display:none}
-body.fs #main,body.cin #main{visibility:hidden}
+body:is(.np,.fs,.cin):not([data-tab=q]) #main{visibility:hidden}
 #clk{display:none}
 .fs #clk{display:inline}
 
@@ -820,6 +820,7 @@ body.fs #main,body.cin #main{visibility:hidden}
 /* ---------------------------------------------------------------- modo cinema: segue o tema (no escuro, um tom mais fundo) */
 :root:not([data-theme=light]) .cin{--bg:#0b0a09}
 body.cin{--base:var(--bg);padding:0;gap:0;grid-template-rows:minmax(0,1fr);grid-template-areas:"main"}
+.cin[data-tab=q] #main{margin:8px 8px 112px}
 .cin #np{border-radius:0;box-shadow:none;padding:4vh 5vw 120px}
 .cin #npx{display:none}
 #cinx{display:none;position:fixed;top:18px;right:22px;z-index:15;width:40px;height:40px;padding:0;background:var(--glass-soft);color:var(--text);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 0 0 1px var(--glass-line)}
@@ -831,11 +832,11 @@ body.cin{--base:var(--bg);padding:0;gap:0;grid-template-rows:minmax(0,1fr);grid-
 body.fs #cw{width:min(100%,calc(100vh - 270px),520px)}
 .cin #bar,.cin #cinbar,.cin #cinx,.cin .np-next{transition:opacity var(--t-slow) var(--ease-warm)}
 .cin.idle{cursor:none}
-.cin.idle #bar,.cin.idle #cinbar,.cin.idle #cinx,.cin.idle .np-next{opacity:0}
+.cin.idle:not([data-tab=q]) #bar:not(:has(:focus-visible)),.cin.idle #cinbar:not(:has(:focus-visible)),.cin.idle #cinx:not(:focus-visible),.cin.idle .np-next{opacity:0}
 .cin #vzb{display:none}
 .cin #clyr .ln{font-size:3.4vh}
 #cclk{display:none}
-.cin #cclk{display:block;position:fixed;top:22px;left:26px;right:auto;color:var(--muted);z-index:16;font:500 13px var(--font-mono);text-align:left;background:var(--glass-soft);box-shadow:0 0 0 1px var(--glass-line);padding:7px 12px;border-radius:var(--r-pill);transition:opacity var(--t-slow)}
+.cin:not([data-tab=q]) #cclk{display:block;position:fixed;top:22px;left:26px;right:auto;color:var(--muted);z-index:16;font:500 13px var(--font-mono);text-align:left;background:var(--glass-soft);box-shadow:0 0 0 1px var(--glass-line);padding:7px 12px;border-radius:var(--r-pill);transition:opacity var(--t-slow)}
 .cin.idle #cclk{opacity:.85}
 
 /* ---------------------------------------------------------------- encarte (objeto: sempre escuro) */

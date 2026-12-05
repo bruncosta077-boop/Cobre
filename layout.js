@@ -8,6 +8,7 @@
   const safe = (name, fn) => { try { fn(); } catch (e) { console.error('Cobre layout:', name, e); } };
 
   const LABEL = { albums: 'Álbuns', artists: 'Artistas', genres: 'Gêneros', tracks: 'Faixas', playlists: 'Playlists', topAlbums: 'Mais ouvidos · álbuns', topTracks: 'Mais ouvidos · faixas', picks: 'Indicações', discover: 'Descobrir' };
+  let beforeQueue = 'lib';
 
   // ---------------------------------------------------------------- navegação lateral e cabeçalho
   function syncNav() {
@@ -16,7 +17,13 @@
       b.classList.toggle('on', on);
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
-    for (const [id, t] of [['#lyrb', 'lyr'], ['#qb', 'q']]) { $(id).classList.toggle('on', tab === t); $(id).setAttribute('aria-pressed', String(tab === t)); }
+    const queueOpen = tab === 'q';
+    const queueButton = $('#qb'), queueLabel = queueOpen ? 'Fechar fila' : 'Abrir fila';
+    queueButton.classList.toggle('on', queueOpen);
+    queueButton.setAttribute('aria-expanded', String(queueOpen));
+    queueButton.setAttribute('aria-label', queueLabel);
+    queueButton.title = queueLabel;
+    syncLyricsButton();
     const sc = typeof scope === 'object' && scope ? scope : {};
     $('#ptitle').textContent = tab === 'q' ? 'Fila' : tab === 'lyr' ? 'Letra' : (sc.artist || sc.genre || LABEL[mode] || 'Biblioteca');
     body.dataset.tab = tab;
@@ -35,19 +42,36 @@
   $('#acct').onclick = () => api.ipc.send('cid:open');
   $('#connections').onclick = () => { if (typeof remoteDlg === 'function') remoteDlg().catch((error) => toast(error?.message || 'Não foi possível abrir as conexões.')); };
 
-  // Letra e Fila: aciona as abas antigas; clicar de novo volta à biblioteca
-  const tabToggle = (name, id) => () => { setNp(false); (tab === name ? $('#t-lib') : $(id)).click(); };
-  $('#lyrb').onclick = tabToggle('lyr', '#t-lyr');
-  $('#qb').onclick = tabToggle('q', '#t-q');
+  function toggleQueue() {
+    if (tab === 'q') tab = beforeQueue;
+    else { beforeQueue = tab; tab = 'q'; }
+    show();
+    if (cinema) idleKick();
+  }
+  $('#qb').onclick = toggleQueue;
+  $('#lyrb').onclick = () => {
+    if (usesPlayerLyrics()) {
+      const fromQueue = tab === 'q';
+      if (fromQueue) toggleQueue();
+      changePlayerLyrics(fromQueue);
+    } else (tab === 'lyr' ? $('#t-lib') : $('#t-lyr')).click();
+  };
 
   // ---------------------------------------------------------------- "Tocando agora"
   function setNp(on) {
     body.classList.toggle('np', !!on);
     $('#npb').setAttribute('aria-expanded', String(!!on));
+    syncLyricsButton();
     if (on) requestAnimationFrame(() => scrollLyr(false));
   }
   window.setNp = setNp;
-  $('#npb').onclick = () => setNp(!body.classList.contains('np'));
+  $('#npb').onclick = () => {
+    if (tab === 'q') {
+      toggleQueue();
+      if (!body.matches('.fs, .cin')) setNp(true);
+    }
+    else setNp(!body.classList.contains('np'));
+  };
   $('#npx').onclick = () => {
     if (body.classList.contains('cin')) setCinema(false);
     else if (body.classList.contains('fs')) api.fullscreen(false);
@@ -56,8 +80,12 @@
   $('#meta').addEventListener('click', (e) => { if (e.target.closest('.lk')) setNp(false); });
   const overlayOpen = () => ['#pop', '#ctx', '#cfm', '#an', '#big', '#enc'].some((s) => $(s) && !$(s).hidden);
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !body.classList.contains('np') || body.classList.contains('cin') || body.classList.contains('fs') || overlayOpen()) return;
-    setNp(false); e.stopPropagation();
+    if (e.key !== 'Escape' || overlayOpen()) return;
+    if (tab === 'q') { toggleQueue(); $('#qb').focus({ preventScroll: true }); }
+    else if (body.matches('.np:not(.fs, .cin)')) setNp(false);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
   }, true);
 
   // capa e título espelhados (a barra mostra a capa pequena; a tela grande mostra o título grande)
