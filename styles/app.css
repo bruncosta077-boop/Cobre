@@ -880,10 +880,9 @@ body.fs #cw{width:min(100%,calc(100vh - 270px),520px)}
   .bar-sep{display:none}
   #grid{padding-left:20px;padding-right:20px;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:26px 18px}
   header{padding-left:20px}
-  #np{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);align-items:start;gap:22px}
-  #cw{width:min(60%,calc(100vh - 380px),360px)}
-  .np-side{height:100%;text-align:center}
-  .np-next{justify-content:center}
+  #np[data-presentation=split]{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:24px}
+  #np[data-presentation=split] #cw{width:min(100%,calc(100vh - 210px),360px)}
+  #np[data-presentation=split] #clyr{padding:clamp(12px,5vh,36px) 0}
 }
 @media (max-width:860px){
   .bar-meta{display:none}
