@@ -389,6 +389,7 @@ function switchLibraryToPhone(name, tracks) {
 }
 
 function stopPhonePlayback() {
+  resetPhonePlayback();
   if (cur()?.phoneTrack) {
     cancelPlaybackRequest();
     clearTimeout(swapTimer);
@@ -973,6 +974,8 @@ function mark() {
 }
 
 function go(t, d, X, start) {
+  resetPhonePlayback();
+  if (t.phoneTrack) phonePlayback = { track: t, position: (start?.positionMs ?? 0) / 1000, playing: start?.playing !== false, reloads: 0 };
   clearTimeout(swapTimer); swapTimer = null; counted = false;
   cancelPlaybackRequest();
   clearConversion(true); convertedAudio = null; conversionCanceled = false;
@@ -1034,6 +1037,10 @@ function skipFailedTrack() {
 function handlePlaybackError() {
   const failed = cur();
   if (!failed || failed === connectLoadingTrack || conversion || conversionCanceled || failedTracks.has(failed)) return;
+  if (failed.phoneTrack && phonePlayback?.track === failed && audio.error?.code !== 3 && phonePlayback.reloads < 3) {
+    void recoverPhonePlayback();
+    return;
+  }
   if (!failed.phoneTrack && audio.src === failed.url && [3, 4].includes(audio.error?.code)) {
     void prepareTrack(failed);
     return;
@@ -1052,6 +1059,11 @@ function handlePlaybackError() {
 }
 
 function prev() {
+  if (phoneRecovery && phonePlayback?.position > 3) {
+    phonePlayback.position = 0;
+    updateTrackPosition();
+    return;
+  }
   if (audio.currentTime > 3 || pos <= 0) { audio.currentTime = 0; return; }
   pos--; go(cur());
 }
@@ -1061,6 +1073,18 @@ function toggle() {
   if (outputPending) { cancelPlaybackRequest(); return; }
   if (conversion) { stopConversion(); return; }
   if (conversionCanceled) { void prepareTrack(cur()); return; }
+  if (phoneRecovery && phonePlayback) {
+    phonePlayback.playing = !phonePlayback.playing;
+    playState(phonePlayback.playing);
+    return;
+  }
+  if (phonePlayback && phonePlayback.track === cur() && (audio.error || phonePlayback.offline)) {
+    failedTracks.delete(cur());
+    phonePlayback.reloads = 0;
+    phonePlayback.playing = true;
+    void recoverPhonePlayback();
+    return;
+  }
   if (audio.paused) requestPlay(audio); else audio.pause();
 }
 
@@ -1120,11 +1144,67 @@ async function devices() {
 
 const playState = playing => { applyCrackle(); $('#play').innerHTML = icon(playing ? 'pause' : 'play'); $('#play').setAttribute('aria-label', playing ? 'Pausar' : 'Tocar'); };
 const refreshDuration = () => { $('#tot').textContent = fmt(playbackDuration()) || '0:00'; };
+let phonePlayback = null, phoneRecovery = null, phoneStallTimer = null;
+function resetPhonePlayback() {
+  phonePlayback = null;
+  phoneRecovery = null;
+  clearTimeout(phoneStallTimer);
+  phoneStallTimer = null;
+  $('#phone-recovery').hidden = true;
+}
+
+async function recoverPhonePlayback() {
+  const saved = phonePlayback;
+  if (!saved || saved.track !== cur() || phoneRecovery || saved.reloads >= 3) return;
+  const attempt = {};
+  phoneRecovery = attempt;
+  const waiting = $('#phone-recovery');
+  waiting.hidden = false;
+  const deck = audio;
+  const ownsPlayback = () => phoneRecovery === attempt && cur() === saved.track && deck === audio;
+  const limit = performance.now() + 115_000;
+  cancelSwap();
+  cancelPlaybackRequest();
+  deck.pause();
+  playState(saved.playing);
+  try {
+    while (ownsPlayback() && performance.now() < limit) {
+      const probe = await api.ipc.invoke('cid:phone-probe', saved.track.url).catch(() => null);
+      if (!ownsPlayback()) return;
+      if (probe?.data === 'ready') {
+        saved.reloads++;
+        saved.offline = false;
+        installTrackSource(saved.track.url, { positionMs: Math.round(saved.position * 1000), playing: saved.playing });
+        return;
+      }
+      if (probe?.data === 'closed') break;
+      await new Promise(resolve => setTimeout(resolve, 2_000));
+    }
+    if (ownsPlayback()) {
+      saved.playing = false;
+      saved.offline = true;
+      playState(false);
+      toast('Biblioteca do celular indisponível. Toque em Reproduzir para tentar novamente.');
+    }
+  } finally {
+    if (phoneRecovery === attempt) {
+      phoneRecovery = null;
+      waiting.hidden = true;
+    }
+  }
+}
+
 function updateTrackPosition() {
-  $('#cur').textContent = fmt(audio.currentTime) || '0:00';
+  const position = phoneRecovery ? phonePlayback?.position || 0 : audio.currentTime;
+  if (!phoneRecovery && phonePlayback && phonePlayback.track === cur() && audio.readyState >= 1 && !audio.error) {
+    if (position > phonePlayback.position + .1) phonePlayback.reloads = 0;
+    phonePlayback.position = position;
+  }
+  $('#cur').textContent = fmt(position) || '0:00';
   const duration = playbackDuration();
   $('#tot').textContent = fmt(duration) || '0:00';
-  if (!seeking && duration) { $('#seek').value = audio.currentTime / duration * 1000; fill($('#seek')); }
+  if (!seeking && duration) { $('#seek').value = position / duration * 1000; fill($('#seek')); }
+  if (phoneRecovery) return;
   syncLyrics();
   schedule();
 }
@@ -1134,18 +1214,44 @@ function onActiveDeck(event, listener) {
   decks.forEach(({ el }) => bind(el));
 }
 const cancelSwap = () => { clearTimeout(swapTimer); swapTimer = null; };
-onActiveDeck('play', () => playState(true));
-onActiveDeck('pause', () => { cancelSwap(); playState(false); });
+onActiveDeck('play', () => {
+  if (phonePlayback && phonePlayback.track === cur()) phonePlayback.playing = true;
+  playState(true);
+});
+onActiveDeck('pause', () => {
+  if (phoneRecovery) return;
+  if (phonePlayback && phonePlayback.track === cur() && audio.paused && !audio.error) phonePlayback.playing = false;
+  cancelSwap();
+  playState(false);
+});
 onActiveDeck('ended', () => next(true));
 onActiveDeck('error', handlePlaybackError);
 onActiveDeck('loadedmetadata', refreshDuration);
 onActiveDeck('durationchange', refreshDuration);
 onActiveDeck('timeupdate', updateTrackPosition);
+onActiveDeck('waiting', () => {
+  if (!phonePlayback || audio.paused || phoneRecovery || phoneStallTimer) return;
+  const deck = audio, track = cur(), position = audio.currentTime;
+  phoneStallTimer = setTimeout(() => {
+    phoneStallTimer = null;
+    if (audio === deck && cur() === track && !deck.paused && !deck.ended &&
+        deck.readyState < 3 && Math.abs(deck.currentTime - position) < .1) void recoverPhonePlayback();
+  }, 4500);
+});
+onActiveDeck('playing', () => { clearTimeout(phoneStallTimer); phoneStallTimer = null; });
 onActiveDeck('seeking', cancelSwap);
 $('#seek').onpointercancel = () => { seeking = false; };
 $('#seek').onblur = () => { seeking = false; };
 $('#seek').oninput = () => { seeking = true; fill($('#seek')); };
-$('#seek').onchange = () => { const duration = playbackDuration(); if (duration) audio.currentTime = $('#seek').value / 1000 * duration; seeking = false; };
+$('#seek').onchange = () => {
+  const duration = playbackDuration();
+  if (duration) {
+    const position = $('#seek').value / 1000 * duration;
+    if (phonePlayback && phonePlayback.track === cur()) phonePlayback.position = position;
+    if (!phoneRecovery) audio.currentTime = position;
+  }
+  seeking = false;
+};
 $('#vol').oninput = (e) => { master.gain.value = e.target.value / 100; localStorage.vol = e.target.value; fill(e.target); };
 api.ipc.on('miniVolume', (value) => { $('#vol').value = value; master.gain.value = value / 100; localStorage.vol = value; fill($('#vol')); });
 $('#out').onchange = async (e) => {

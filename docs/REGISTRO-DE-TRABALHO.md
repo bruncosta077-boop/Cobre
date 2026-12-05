@@ -1,5 +1,10 @@
 # Registro de trabalho — Cobre Desktop
 
+## 2026-12-04 — Cobre Desktop 3.40.0
+
+- O catálogo carregado permanece aberto enquanto o player tenta retomar uma faixa do celular. O Desktop aceita o novo endereço somente para o mesmo compartilhamento e certificado.
+- Em Android emulado com a tela apagada, a faixa passou de uma posição salva de 10,37 s para 10,63 s após desligar e religar o Wi-Fi.
+
 ## 2026-12-04 — Cobre Desktop 3.39.0
 
 - Conexões lista os celulares que escolheram este Desktop para compartilhar uma pasta. O catálogo abre na biblioteca normal e pode ser trocado pela fonte local.

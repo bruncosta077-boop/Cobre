@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.40.0 — Retomada da biblioteca do celular
+
+- Durante uma queda de Wi-Fi, o catálogo e as capas já carregadas continuam disponíveis na tela. O player mostra **Reconectando ao celular**.
+- Quando o celular volta, a mesma faixa retoma no ponto salvo, preservando a fila e a escolha de tocar ou pausar.
+- Para retomar após uma troca de endereço do celular, use Cobre Mobile 0.77.0 ou superior.
+
 ## 3.39.0 — Biblioteca do celular
 
 - Abra **Conexões → Biblioteca do celular** e escolha um celular que compartilhou músicas com este computador.

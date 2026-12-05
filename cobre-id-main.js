@@ -154,6 +154,7 @@ function init(c) {
     }
   }));
   ipcMain.handle('cid:phone-library', phoneOnly((id) => phone.open(id)));
+  ipcMain.handle('cid:phone-probe', phoneOnly((url) => phone.probe(url)));
   ipcMain.handle('cid:phone-clear', phoneOnly(() => phone.clear()));
   ipcMain.handle('cid:status', wrap(async () => ({ ...make().info, link, defaultServer: defaultServer() })));
   ipcMain.on('cid:open', () => open());
