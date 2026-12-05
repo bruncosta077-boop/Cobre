@@ -1,5 +1,11 @@
 # Registro de trabalho — Cobre Desktop
 
+## 2026-12-04 — Cobre Desktop 3.39.0
+
+- Conexões lista os celulares que escolheram este Desktop para compartilhar uma pasta. O catálogo abre na biblioteca normal e pode ser trocado pela fonte local.
+- O transporte direto usa HTTPS com o certificado autorizado pelo Cobre ID, miniaturas sob demanda e leitura de intervalos de áudio.
+- O teste com o Electron e o Android emulado abriu o catálogo com a tela do celular apagada, reproduziu WAV, avançou para 10 segundos e voltou à biblioteca do computador.
+
 ## 2026-12-01 — Cobre Desktop 3.20.0
 
 - Acrescentada reprodução de compatibilidade com FFmpeg 8.1.4, compilado para áudio local e distribuído com o app. O fluxo preserva a biblioteca original e usa cache FLAC.

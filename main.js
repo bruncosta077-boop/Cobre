@@ -211,6 +211,9 @@ function installAppProtocol() {
       const url = new URL(request.url);
       if (url.hostname !== 'app' || url.username || url.password) return new Response('Not found', { status: 404 });
       let file;
+      if (url.pathname.startsWith('/phone-media/')) {
+        return await cobreIdentity.readPhoneMedia?.(request, url) ?? new Response(null, { status: 404 });
+      }
       if (url.pathname.startsWith('/media/')) {
         file = mediaById.get(url.pathname.slice('/media/'.length));
         if (!file || !fs.existsSync(file)) return new Response('Not found', { status: 404 });

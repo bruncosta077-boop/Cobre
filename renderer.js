@@ -166,7 +166,7 @@ const failedTracks = new Set();
 const trX = () => fx.tr === 'gapless' ? 0 : (+fx.tr || 0);
 
 const nativeFormats = new Set(['MP3','MP2','FLAC','WAV','OGG','OGA','M4A','M4B','AAC','OPUS','MQA']);
-const needsConversion = t => !nativeFormats.has(t.fmt.toUpperCase()) || /alac|apple lossless|ac-?3|dts/i.test(t.codec || '');
+const needsConversion = t => !t.phoneTrack && (!nativeFormats.has(t.fmt.toUpperCase()) || /alac|apple lossless|ac-?3|dts/i.test(t.codec || ''));
 const isDsdTrack = t => /^DSD\b|^DST\b/i.test(t.codec || '') || /^(DSD|DSF|DFF)$/i.test(t.fmt);
 const trackPcmRate = (track, prepared) => prepared?.rate || (track && (isDsdTrack(track) ? 176400 : track.sr)) || 0;
 let conversionId = 0, conversion = null, convertedAudio = null, conversionCanceled = false;
@@ -331,11 +331,34 @@ const fill = (el) => el.style.setProperty('--p', (el.value / el.max * 100) + '%'
 const icon = (id) => `<svg><use href="#i-${id}"/></svg>`;
 
 const covs = new Map();
+const phoneCoverQueue = [];
+let loadingPhoneCovers = 0;
+function loadNextPhoneCover() {
+  while (phoneCoverQueue.length && loadingPhoneCovers < 4) {
+    const { url, resolve } = phoneCoverQueue.shift();
+    loadingPhoneCovers++;
+    void fetch(url).then(async (response) => {
+      if (!response.ok) return null;
+      const blob = await response.blob();
+      return new Promise((done) => {
+        const reader = new FileReader();
+        reader.onloadend = () => done(reader.result);
+        reader.readAsDataURL(blob);
+      });
+    }).catch(() => null).then(resolve).finally(() => {
+      loadingPhoneCovers--;
+      loadNextPhoneCover();
+    });
+  }
+}
 const getCover = (t) => {
   const k = (t.albumEditionId || t.artist + '|' + t.album + (t.album ? '' : t.path)) + '|' + (t.coverRevision || '');
   const existing = covs.get(k);
   if (existing) { covs.delete(k); covs.set(k, existing); return existing; }
-  const cover = api.cover(t.path, t.artist, t.album, net).catch((e) => { console.error(e); return null; });
+  const cover = t.coverUrl ? new Promise((resolve) => {
+    phoneCoverQueue.push({ url: t.coverUrl, resolve });
+    loadNextPhoneCover();
+  }) : api.cover(t.path, t.artist, t.album, net).catch((e) => { console.error(e); return null; });
   covs.set(k, cover);
   void cover.then((url) => { if (!url && covs.get(k) === cover) covs.delete(k); });
   if (covs.size > 160) covs.delete(covs.keys().next().value);
@@ -350,7 +373,62 @@ const row = (t, attr, num, cls = '', extra = '') =>
   `<span class="al">${esc(t.album)}</span><span><span class="fmt f-${esc(t.fmt.toLowerCase())}">${esc(formatLabel(t))}</span>${hrOn && t.hr ? '<span class="hrb" title="Hi-Res">Hi-Res</span>' : ''}</span><span class="d">${fmt(t.dur)}</span></div>`;
 
 let libraryLoad = 0;
+let activePhone = null;
+function switchLibraryToPhone(name, tracks) {
+  libraryLoad++;
+  if (cur()?.phoneTrack) stopPhonePlayback();
+  activePhone ??= { localTracks: lib, name };
+  activePhone.name = name;
+  lib = tracks;
+  scope = {};
+  tab = 'lib';
+  mode = 'albums';
+  $('#q').value = '';
+  $('#status').textContent = `${name} · ${lib.length} faixas`;
+  render();
+}
+
+function stopPhonePlayback() {
+  if (cur()?.phoneTrack) {
+    cancelPlaybackRequest();
+    clearTimeout(swapTimer);
+    swapTimer = null;
+    nxt = null;
+    for (const { el } of decks) { el.pause(); el.removeAttribute('src'); el.load(); }
+    q = [];
+    pos = -1;
+    $('#title').textContent = 'Nada tocando';
+    $('#meta').textContent = '';
+    $('#spec').textContent = '';
+    $('#cover').style.backgroundImage = '';
+    $('#cover').textContent = 'Sem capa';
+    $('#seek').value = 0;
+    fill($('#seek'));
+    $('#cur').textContent = $('#tot').textContent = '0:00';
+    for (const id of ['#lyr', '#clyr']) $(id).textContent = '';
+    mark();
+  } else {
+    const playing = cur();
+    q = q.filter((track) => !track.phoneTrack);
+    pos = q.indexOf(playing);
+    if (nxt?.t.phoneTrack) { clearTimeout(swapTimer); swapTimer = null; nxt = null; }
+  }
+}
+
+function switchLibraryToComputer() {
+  if (!activePhone) return;
+  void api.ipc.invoke('cid:phone-clear');
+  stopPhonePlayback();
+  lib = activePhone.localTracks;
+  activePhone = null;
+  scope = {};
+  $('#q').value = '';
+  $('#status').textContent = '';
+  render();
+}
+
 async function load(dir) {
+  switchLibraryToComputer();
   const request = ++libraryLoad;
   const c = await api.cached(dir).catch(() => []);
   if (request !== libraryLoad) return;
@@ -915,7 +993,7 @@ function go(t, d, X, start) {
   }
   $('#title').textContent = t.title;
   $('#meta').textContent = [t.artist, t.album].filter(Boolean).join(' · ') || 'Artista desconhecido';
-  $('#spec').innerHTML = `<button class="fmt f-${esc(t.fmt.toLowerCase())}" data-signal title="Caminho do áudio" aria-label="Caminho do áudio · ${esc(formatLabel(t))}">${esc(formatLabel(t))}</button>${hrOn && t.hr ? '<span class="hrb">Hi-Res</span>' : ''}${esc(t.spec)}<button class="ibtn" data-an title="Analisar arquivo (espectro)" aria-label="Analisar arquivo"><svg><use href="#i-spec"/></svg></button>`;
+  $('#spec').innerHTML = `<button class="fmt f-${esc(t.fmt.toLowerCase())}" data-signal title="Caminho do áudio" aria-label="Caminho do áudio · ${esc(formatLabel(t))}">${esc(formatLabel(t))}</button>${hrOn && t.hr ? '<span class="hrb">Hi-Res</span>' : ''}${esc(t.spec)}${t.phoneTrack ? '' : '<button class="ibtn" data-an title="Analisar arquivo (espectro)" aria-label="Analisar arquivo"><svg><use href="#i-spec"/></svg></button>'}`;
   $('#cover').style.backgroundImage = '';
   $('#cover').textContent = 'Sem capa';
   getCover(t).then((u) => {
@@ -956,7 +1034,7 @@ function skipFailedTrack() {
 function handlePlaybackError() {
   const failed = cur();
   if (!failed || failed === connectLoadingTrack || conversion || conversionCanceled || failedTracks.has(failed)) return;
-  if (audio.src === failed.url && [3, 4].includes(audio.error?.code)) {
+  if (!failed.phoneTrack && audio.src === failed.url && [3, 4].includes(audio.error?.code)) {
     void prepareTrack(failed);
     return;
   }
@@ -968,7 +1046,8 @@ function handlePlaybackError() {
     go(following);
   } else {
     audio.pause();
-    toast(`Não foi possível reproduzir “${failed.title}”. Verifique o arquivo ou o formato.`);
+    toast(failed.phoneTrack ? 'Não foi possível tocar esta faixa. Confira o compartilhamento e o formato no celular.'
+      : `Não foi possível reproduzir “${failed.title}”. Verifique o arquivo ou o formato.`);
   }
 }
 
@@ -992,7 +1071,7 @@ async function loadLyrics(t) {
     panel.className = "plain";
     panel.textContent = "Buscando letra…";
   }
-  const text = await api.lyrics(t.path, { title: t.title, artist: t.artist, album: t.album, dur: t.dur }, netL).catch(() => '');
+  const text = t.phoneTrack ? '' : await api.lyrics(t.path, { title: t.title, artist: t.artist, album: t.album, dur: t.dur }, netL).catch(() => '');
   if (cur() !== t) return;
   lines = []; li = -1;
   const plain = [];
@@ -1008,7 +1087,8 @@ async function loadLyrics(t) {
   el.className = synced ? '' : 'plain';
   el.innerHTML = lines.some((l) => l.x)
     ? lines.map((l, i) => `<p class="ln" data-i="${i}">${esc(l.x) || '♪'}</p>`).join('')
-    : '<p class="empty">Sem letra para esta música. Coloque um arquivo .lrc (com tempo) ou .txt com o mesmo nome ao lado do arquivo de áudio, ou grave a letra nas tags do arquivo.</p>';
+    : t.phoneTrack ? '<p class="empty">Letra indisponível para esta faixa do celular.</p>' :
+      '<p class="empty">Sem letra para esta música. Coloque um arquivo .lrc (com tempo) ou .txt com o mesmo nome ao lado do arquivo de áudio, ou grave a letra nas tags do arquivo.</p>';
   el.scrollTop = 0;
   const cl = $('#clyr'); cl.innerHTML = el.innerHTML; cl.className = el.className; cl.scrollTop = 0;
 }
@@ -1845,12 +1925,15 @@ async function removeTracks(tracks, disk) {
 }
 function menuFor(tracks, o = {}) {
   const one = tracks.length === 1;
+  const fromPhone = tracks.some(track => track.phoneTrack);
   const items = [
     { label: one ? 'Tocar agora' : 'Tocar', fn: () => playList(tracks) },
     { label: 'Tocar a seguir', fn: () => addQueue(tracks, true) },
-    { label: 'Adicionar à fila', fn: () => addQueue(tracks, false) },
-    { label: 'Adicionar à playlist…', keep: true, fn: () => pickPlaylist(tracks, o.x, o.y) }
+    { label: 'Adicionar à fila', fn: () => addQueue(tracks, false) }
   ];
+  if (o.album && fromPhone) items.push({ label: 'Abrir álbum', fn: () => openAlbumOf(tracks[0]) });
+  if (fromPhone) return items;
+  items.push({ label: 'Adicionar à playlist…', keep: true, fn: () => pickPlaylist(tracks, o.x, o.y) });
   if (one) items.push({ label: 'Analisar arquivo (espectro)…', fn: () => analyze(tracks[0]) });
   if (o.album) items.push({ label: 'Abrir álbum', fn: () => openAlbumOf(tracks[0]) });
   if (o.cover) items.push('-', { label: 'Alterar capa…', fn: () => changeCover(o.cover) }, { label: 'Buscar capa de maior definição', fn: () => upgradeCover(o.cover, true) }, { label: 'Restaurar capa original', fn: () => resetCover(o.cover) });

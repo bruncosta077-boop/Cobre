@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.39.0 — Biblioteca do celular
+
+- Abra **Conexões → Biblioteca do celular** e escolha um celular que compartilhou músicas com este computador.
+- Navegue por álbuns, veja as miniaturas e reproduza com avanço dentro da faixa nos formatos compatíveis com o player.
+- Use **Voltar à biblioteca do computador** para retornar. Requer Cobre Mobile 0.76.0 e Cobre Server 1.14.0.
+
 ## 3.38.0 — Recuperação da biblioteca
 
 - Em **Preferências → Backup**, salve ou restaure playlists, avaliações, histórico, capas personalizadas e correções com a biblioteca.

@@ -143,6 +143,18 @@ function init(c) {
   const stopBeat = () => { if (hb) clearInterval(hb); hb = null; };
 
   const wrap = (fn) => async (_e, ...a) => { try { return { ok: true, data: await fn(...a) }; } catch (e) { return { ok: false, code: e.code || 'error', error: e.message }; } };
+  const phone = new (require('./phone-library').PhoneLibrary)((id) => make()._auth('POST', '/v1/mobile-library/grant', { id }));
+  const phoneOnly = (fn) => (event, ...args) => c.fromPlayer?.(event)
+    ? wrap(fn)(event, ...args) : { ok: false, error: 'Abra Conexões no Cobre Desktop.' };
+  ipcMain.handle('cid:phone-sources', phoneOnly(async () => {
+    try { return (await make()._auth('GET', '/v1/mobile-library')).sources; }
+    catch (error) {
+      if (error.status === 404) throw new Error('Atualize o Cobre Server para usar a biblioteca do celular.');
+      throw error;
+    }
+  }));
+  ipcMain.handle('cid:phone-library', phoneOnly((id) => phone.open(id)));
+  ipcMain.handle('cid:phone-clear', phoneOnly(() => phone.clear()));
   ipcMain.handle('cid:status', wrap(async () => ({ ...make().info, link, defaultServer: defaultServer() })));
   ipcMain.on('cid:open', () => open());
   const accountOnly = (fn) => (event, ...args) => {
@@ -156,6 +168,7 @@ function init(c) {
   ipcMain.handle('cid:saved-password', accountOnly((server, email) => remembered.password(server, email)));
   ipcMain.handle('cid:forget-password', accountOnly(() => remembered.forget()));
   ipcMain.handle('cid:login', accountOnly(async (d) => {
+    phone.clear();
     const info = await make().signIn(d);
     let passwordSaveFailed = false;
     if (d.rememberPassword === true) passwordSaveFailed = !remembered.save(info.server, info.email, d.password);
@@ -163,7 +176,7 @@ function init(c) {
     startBeat();
     return { ...info, passwordSaveFailed };
   }));
-  ipcMain.handle('cid:logout', wrap(async () => { stopBeat(); await make().signOut(); updateMetadataScope(); c.remoteIdentityChanged?.(); link = { ok: false, text: 'Sem conta conectada' }; }));
+  ipcMain.handle('cid:logout', wrap(async () => { phone.clear(); stopBeat(); await make().signOut(); updateMetadataScope(); c.remoteIdentityChanged?.(); link = { ok: false, text: 'Sem conta conectada' }; }));
   ipcMain.handle('cid:devices', wrap(() => make().devices()));
   ipcMain.handle('cid:connectCommand', async (event, id, action) => {
     if (!c.fromPlayer?.(event)) {
@@ -216,9 +229,10 @@ function init(c) {
     // Ainda sem conta: pede o login uma vez ao abrir (a menos que o usuário tenha dito "não perguntar mais").
     if (!make().s.neverAsk) promptTimer = setTimeout(open, c.promptDelay ?? 1200);
   });
-  app.on('before-quit', () => { stopBeat(); if (promptTimer) clearTimeout(promptTimer); });
+  app.on('before-quit', () => { phone.clear(); stopBeat(); if (promptTimer) clearTimeout(promptTimer); });
   return {
     validateHostGrant: (grantToken) => make().validateHostGrant(grantToken),
+    readPhoneMedia: (request, url) => phone.fetch(request, url),
     readMetadataArtwork: (edition, hash) => make().exchangeLibraryEdits({ hostId: make().info.deviceId, action: 'artwork', edition, hash }),
   };
 }

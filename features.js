@@ -651,6 +651,55 @@ function startConnectPanel(panel) {
   return () => { stopped = true; clearTimeout(timer); };
 }
 
+function startPhoneLibraryPanel(panel, dismiss) {
+  if (!panel) return () => {};
+  let opened = true;
+  let busy = false;
+  const list = panel.querySelector('.connect-list');
+  const status = panel.querySelector('.connect-message');
+  async function refresh() {
+    if (busy || !opened) return;
+    busy = true;
+    status.textContent = 'Procurando bibliotecas compartilhadas…';
+    try {
+      const result = await api.ipc.invoke('cid:phone-sources');
+      if (!opened) return;
+      const sources = result.ok && Array.isArray(result.data) ? result.data : [];
+      list.replaceChildren();
+      for (const source of sources) {
+        const button = document.createElement('button');
+        button.className = 'lnk';
+        button.textContent = source.name;
+        button.onclick = async () => {
+          if (busy) return;
+          busy = true;
+          status.textContent = 'Abrindo a biblioteca…';
+          try {
+            const result = await api.ipc.invoke('cid:phone-library', source.id);
+            if (!result.ok) throw new Error(result.error);
+            switchLibraryToPhone(source.name, result.data);
+            if (opened) dismiss?.();
+          } catch (error) {
+            if (opened) status.textContent = error.message;
+            else toast(error.message);
+          } finally { busy = false; }
+        };
+        list.append(button);
+      }
+      status.textContent = result.ok ? sources.length ? '' : 'No celular, abra Conexões → Compartilhar biblioteca e escolha este computador.' : result.error;
+    } catch {
+      if (opened) status.textContent = 'Não foi possível consultar o Cobre Server.';
+    } finally { busy = false; }
+  }
+  panel.querySelector('[data-phone-refresh]').onclick = refresh;
+  panel.querySelector('[data-phone-back]')?.addEventListener('click', () => {
+    switchLibraryToComputer();
+    dismiss?.();
+  });
+  void refresh();
+  return () => { opened = false; };
+}
+
 async function remoteDlg() {
   const s = await api.ipc.invoke('remoteStatus');
   let pairing = null, pairingError = '';
@@ -664,9 +713,11 @@ async function remoteDlg() {
     : '<p class="hl">Ative o compartilhamento para ouvir a biblioteca deste PC no celular ou na TV.</p><p class="mu">Funciona em redes privadas. Arquivos ALAC (.m4a sem perdas) podem não tocar em alguns aparelhos.</p>';
   setTimeout(() => { if ($('#rurl')) $('#rurl').select(); }, 60);
   const connect = '<section class="connect-panel" aria-label="Cobre Connect"><h4>Cobre Connect</h4><div class="connect-list"></div><p class="mu connect-message" role="status">Consultando aparelhos…</p></section>';
-  const result = dlg({ title: 'Conexões', html: connect + html, buttons: s.on ? [{ label: 'Fechar', v: false }, ...(pendingRequests.length ? [{ label: `Aprovar pedidos (${pendingRequests.length})`, v: 'requests' }] : []), ...(pairing ? [{ label: 'Novo QR', v: 'qr' }] : []), { label: 'Desligar', v: 'off', danger: true }] : [{ label: 'Agora não', v: false }, { label: 'Ligar', v: 'on' }] });
+  const phone = `<section class="connect-panel phone-library-panel" aria-label="Biblioteca do celular"><h4>Biblioteca do celular</h4><div class="connect-list"></div><p class="mu connect-message" role="status"></p><div class="pr"><button class="lnk" data-phone-refresh>Atualizar</button>${activePhone ? '<button class="lnk" data-phone-back>Voltar à biblioteca do computador</button>' : ''}</div></section>`;
+  const result = dlg({ title: 'Conexões', html: connect + phone + html, buttons: s.on ? [{ label: 'Fechar', v: false }, ...(pendingRequests.length ? [{ label: `Aprovar pedidos (${pendingRequests.length})`, v: 'requests' }] : []), ...(pairing ? [{ label: 'Novo QR', v: 'qr' }] : []), { label: 'Desligar', v: 'off', danger: true }] : [{ label: 'Agora não', v: false }, { label: 'Ligar', v: 'on' }] });
   const stopConnect = startConnectPanel($('.connect-panel'));
-  const r = await result.finally(stopConnect);
+  const stopPhone = startPhoneLibraryPanel($('.phone-library-panel'), $('#cfm')._done);
+  const r = await result.finally(() => { stopConnect(); stopPhone(); });
   if (r.v === 'on' || r.v === 'off') { await api.ipc.invoke('remoteSet', r.v === 'on'); if (r.v === 'on') remoteDlg(); else toast('Acesso remoto desligado'); }
   else if (r.v === 'qr') remoteDlg();
   else if (r.v === 'requests') api.ipc.send('cid:open');
