@@ -278,7 +278,7 @@ function afterRender() {
     const p = $('#list .ah p'), a = scope.album, e = esc(a.artist || '');
     if (p && e && p.innerHTML.startsWith(e)) p.innerHTML = `<a class="lk" data-art2="1">${e}</a>` + p.innerHTML.slice(e.length);
     const acts = $('#list .acts');
-    if (acts && !acts.querySelector('[data-bonus]')) {
+    if (acts && !a.tracks[0]?.phoneTrack && !acts.querySelector('[data-bonus]')) {
       const all = a._all || a.tracks, n = all.filter(isBonus).length, hide = !!bonusHide[rk(a)];
       acts.insertAdjacentHTML('beforeend', `<button class="lnk" data-bonus>${n ? (hide ? `Mostrar ${n} bônus` : `Ocultar ${n} bônus`) : 'Faixas bônus'}</button><button class="lnk" data-editalb>Editar informações</button><button class="lnk" data-booklet>Encarte</button>`);
     }
@@ -870,7 +870,7 @@ FXH('updates', () => {
 // ---------- corretor de informações do álbum e faixas bônus
 function applyOv() {
   lib.forEach((t) => { const o = ovMap[t.path]; if (o && !t._ov) { t._orig = origOf(t); Object.assign(t, o); t._ov = true; } });
-  albCache.lib = null;
+  mergedLibrary = null;
 }
 function applyBonus(g) {
   g._all = g._all || g.tracks.slice();
@@ -1060,6 +1060,7 @@ async function editAlbumDlg(g) {
 const _mf2 = menuFor;
 menuFor = function (tracks, o = {}) {
   const items = _mf2(tracks, o), i = items.indexOf('-'), extra = [];
+  if (tracks.some(track => track.phoneTrack)) return items;
   if (tracks.length === 1) { const t = tracks[0], b = isBonus(t); extra.push({ label: b ? 'Desmarcar faixa bônus' : 'Marcar como faixa bônus', fn: () => { bonusMap[t.path] = !b; api.ipc.send('bonusSave', bonusMap); render(); } }); }
   if (tracks.length === 1) extra.push({ label: 'Editar informações da faixa…', fn: () => editTrackDlg(tracks[0]) });
   if (o.cover) extra.push({ label: 'Corrigir metadados…', fn: () => editAlbumDlg(o.cover) }, { label: 'Encarte…', fn: () => encDlg(o.cover) });
@@ -1423,7 +1424,7 @@ FXH('remote', () => {
 });
 // ---------- 9.2: fila, créditos, encarte, edição de faixa, VU clássico opcional
 const origOf = (t) => ({ title: t.title, no: t.no, disc: t.disc, artist: t.artist, albumArtist: t.albumArtist, album: t.album, year: t.year, genre: t.genre });
-function resortLib() { lib.sort((a, b) => (a.artist + a.album).localeCompare(b.artist + b.album) || (a.no || 0) - (b.no || 0) || a.title.localeCompare(b.title)); albCache.lib = null; }
+function resortLib() { lib.sort((a, b) => (a.artist + a.album).localeCompare(b.artist + b.album) || (a.no || 0) - (b.no || 0) || a.title.localeCompare(b.title)); mergedLibrary = null; }
 function setVu2(on) {
   const i = VZ.indexOf('vu2');
   if (on && i < 0) VZ.splice(VZ.indexOf('vu') + 1, 0, 'vu2');

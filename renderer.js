@@ -375,17 +375,33 @@ const row = (t, attr, num, current = false, extra = '') =>
 
 let libraryLoad = 0;
 let activePhone = null;
+let mergedLibrary = null;
+function browseCatalog() {
+  if (mergedLibrary?.local === lib && mergedLibrary?.phone === activePhone) return mergedLibrary;
+  const localAlbums = groupAlbums(lib, false);
+  const phoneAlbums = activePhone ? groupAlbums(activePhone.tracks, false) : [];
+  const pairs = phoneAlbums.length ? CobreCatalogEditions.matchEditions(localAlbums, phoneAlbums) : new Map();
+  const matched = new Set([...pairs.values()].map(album => album.key));
+  const localCopies = new Map();
+  for (const album of localAlbums) {
+    const copy = pairs.get(album.key);
+    if (copy) {
+      const slots = new Map(album.tracks.map(track => [albumSlot(track), track]));
+      for (const track of copy.tracks) localCopies.set(track.path, slots.get(albumSlot(track)));
+    }
+  }
+  const extra = phoneAlbums.filter(album => !matched.has(album.key));
+  mergedLibrary = { local: lib, phone: activePhone, pairs, localCopies,
+    tracks: extra.length ? lib.concat(extra.flatMap(album => album.tracks)) : lib,
+    albums: localAlbums.concat(extra) };
+  return mergedLibrary;
+}
+const albumSlot = track => `${track.disc || 1}:${track.no}`;
 function switchLibraryToPhone(name, tracks) {
-  libraryLoad++;
   if (cur()?.phoneTrack) stopPhonePlayback();
-  activePhone ??= { localTracks: lib, name };
-  activePhone.name = name;
-  lib = tracks;
-  scope = {};
-  tab = 'lib';
-  mode = 'albums';
-  $('#q').value = '';
-  $('#status').textContent = `${name} · ${lib.length} faixas`;
+  activePhone = { name, tracks };
+  if (scope.album?.tracks[0]?.phoneTrack) scope.album = null;
+  $('#status').textContent = '';
   render();
 }
 
@@ -424,16 +440,13 @@ function switchLibraryToComputer() {
   if (!activePhone) return;
   void api.ipc.invoke('cid:phone-clear');
   stopPhonePlayback();
-  lib = activePhone.localTracks;
   activePhone = null;
-  scope = {};
-  $('#q').value = '';
+  if (scope.album?.tracks[0]?.phoneTrack) scope.album = null;
   $('#status').textContent = '';
   render();
 }
 
 async function load(dir) {
-  switchLibraryToComputer();
   const request = ++libraryLoad;
   const c = await api.cached(dir).catch(() => []);
   if (request !== libraryLoad) return;
@@ -868,7 +881,8 @@ function render() {
   if (!scope.artist) rank = false;
   const s = $('#q').value.trim().toLowerCase(), gen = (t) => t.genre || 'Sem gênero';
   const all = !s && !scope.artist && !scope.genre;
-  const src = all ? lib : lib.filter((t) => (!scope.artist || t.artist === scope.artist) && (!scope.genre || gen(t) === scope.genre) &&
+  const browsing = browseCatalog().tracks;
+  const src = all ? browsing : browsing.filter((t) => (!scope.artist || t.artist === scope.artist) && (!scope.genre || gen(t) === scope.genre) &&
     (!s || `${t.title} ${t.artist} ${t.albumArtist || ''} ${t.album}`.toLowerCase().includes(s)));
   const flat = mode === 'tracks' || mode === 'topTracks' || scope.album || scope.pl;
   const lvl = mode === 'artists' && !scope.artist ? 'artist' : mode === 'genres' && !scope.genre ? 'genre' : '';
@@ -970,7 +984,9 @@ function show() {
 
 function mark() {
   $('#list').querySelector('.cur')?.classList.remove('cur');
-  $('#list').querySelector(`.row[data-i="${view.indexOf(cur())}"]`)?.classList.add('cur');
+  const index = view.indexOf(cur());
+  const counterpart = index < 0 && cur()?.phoneTrack ? browseCatalog().localCopies.get(cur().path) : null;
+  $('#list').querySelector(`.row[data-i="${counterpart ? view.indexOf(counterpart) : index}"]`)?.classList.add('cur');
   const t = cur(), nx = q[pos + 1], n = q.length - pos - 1;
   $('#left').textContent = !t ? '' : n === 0 ? 'Última faixa' : n === 1 ? 'Falta 1 faixa' : `Faltam ${n} faixas`;
   $('#nx').innerHTML = nx ? `Próxima: <b>${esc(nx.title)}</b> · ${esc(nx.artist)}` : '';
@@ -1185,9 +1201,17 @@ async function recoverPhonePlayback() {
         return;
       }
       if (probe?.data === 'closed') break;
+      if (browseCatalog().localCopies.has(saved.track.path)) break;
       await new Promise(resolve => setTimeout(resolve, 2_000));
     }
     if (ownsPlayback()) {
+      const copies = browseCatalog().localCopies;
+      if (copies.has(saved.track.path)) {
+        q = q.map(track => copies.get(track.path) || track);
+        go(cur(), null, null, { positionMs: Math.round(saved.position * 1000), playing: saved.playing });
+        toast('Reprodução retomada pela cópia do computador.');
+        return;
+      }
       saved.playing = false;
       saved.offline = true;
       playState(false);
@@ -1525,7 +1549,7 @@ $('#pop').onchange = (e) => {
 if (localStorage.accent) setAccent(localStorage.accent);
 if (localStorage.zoom) api.zoom(+localStorage.zoom);
 
-let plays = [], counted = false, albCache = { lib: null, v: [] };
+let plays = [], counted = false;
 let phOn = localStorage.ph !== '0', sortKey = localStorage.sort || 'artist';
 const phs = new Map();
 const fmtLong = (s) => { const m = Math.round(s / 60); return m >= 60 ? Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min' : m + ' min'; };
@@ -1557,7 +1581,7 @@ function groupGenres(src) {
   }
   return [...m.values()].map((g) => { g.nAlb = g.als.size; return g; }).sort((a, b) => b.nAlb - a.nAlb);
 }
-const albums = () => (albCache.lib === lib ? albCache.v : (albCache = { lib, v: groupAlbums(lib, false) }).v);
+const albums = () => browseCatalog().albums;
 const monthPlays = () => { const d = new Date(), s = new Date(d.getFullYear(), d.getMonth(), 1).getTime(); return plays.filter((p) => p.t >= s); };
 
 function recommend(t) {
@@ -2013,7 +2037,11 @@ function addQueue(tracks, next) {
   if (next) q.splice(pos + 1, 0, ...tracks); else q.push(...tracks);
   mark(); toast(next ? 'Vai tocar a seguir' : 'Adicionada à fila');
 }
-function openAlbumOf(t) { const g = albums().find((x) => x.key === albumGroupKey(t)); if (g) openAlbum(g); }
+function openAlbumOf(t) {
+  const key = albumGroupKey(t.phoneTrack ? browseCatalog().localCopies.get(t.path) || t : t);
+  const album = albums().find(item => item.key === key);
+  if (album) openAlbum(album);
+}
 const newPlaylist = (name) => { const p = { id: 'p' + Date.now(), name, paths: [] }; pls.push(p); savePls(); return p; };
 function plAdd(p, tracks) {
   const have = new Set(p.paths); let n = 0;
@@ -2073,6 +2101,11 @@ function menuFor(tracks, o = {}) {
     { label: 'Tocar a seguir', fn: () => addQueue(tracks, true) },
     { label: 'Adicionar à fila', fn: () => addQueue(tracks, false) }
   ];
+  const phoneCopy = o.cover && browseCatalog().pairs.get(o.cover.key);
+  if (phoneCopy) {
+    const slots = new Set(tracks.map(albumSlot));
+    items.push({ label: 'Tocar pelo celular', fn: () => playList(phoneCopy.tracks.filter(track => slots.has(albumSlot(track)))) });
+  }
   if (o.album && fromPhone) items.push({ label: 'Abrir álbum', fn: () => openAlbumOf(tracks[0]) });
   if (fromPhone) return items;
   items.push({ label: 'Adicionar à playlist…', keep: true, fn: () => pickPlaylist(tracks, o.x, o.y) });

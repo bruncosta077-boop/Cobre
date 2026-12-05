@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.42.0 — Biblioteca unificada
+
+- Adicione a pasta compartilhada pelo celular em **Conexões** para vê-la junto com os álbuns do computador.
+- Quando as duas fontes têm a mesma edição, aparece um álbum com prioridade para a cópia do computador. O menu do álbum também oferece **Tocar pelo celular**.
+- Se o celular ficar indisponível durante a reprodução de uma edição equivalente, o Desktop retoma pela cópia local na mesma posição.
+
 ## 3.41.0 — Visual em destaque e alinhamento das faixas
 
 - Quando a faixa está sem letra, o player centraliza o visual escolhido e reserva mais espaço para a capa, o vinil, o VU ou o espectro, inclusive em tela cheia e no modo Cinema.
