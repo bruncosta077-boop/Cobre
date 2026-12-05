@@ -166,6 +166,7 @@ header>button:not(.tab) svg{width:18px;height:18px}
   opacity:0;visibility:hidden;transform:translateY(14px);
   transition:opacity var(--t-base) var(--ease-warm),transform var(--t-slow) var(--ease-warm),visibility 0s linear var(--t-slow)}
 body.np #np,body.fs #np,body.cin #np{opacity:1;visibility:visible;transform:none;transition:opacity var(--t-base) var(--ease-warm),transform var(--t-slow) var(--ease-warm),visibility 0s}
+.np-art{display:contents}
 #cw{position:relative;justify-self:center;width:min(100%,calc(100vh - 230px),560px)}
 /* a capa é quadrada (mostra a arte inteira): moldura fina externa e reflexo no canto superior esquerdo */
 #cover,#cvv{width:100%;aspect-ratio:1;border-radius:var(--r-lg);background:var(--cover-empty) center/cover;display:grid;place-items:center;
@@ -204,10 +205,33 @@ body.cvvon #cover{display:none}
 #clyr .ln:hover{color:var(--muted)}
 #clyr .ln.on:hover{color:var(--text)}
 #clyr.plain .ln{font-size:1rem;font-weight:400;color:var(--text);margin-bottom:.35em;cursor:default}
-#clyr .empty{margin:0;max-width:34em}
 #npx{position:absolute;top:14px;right:14px;z-index:2;width:38px;height:38px;padding:0;background:var(--hover)}
 #npx:hover{background:var(--press)}
-#cinbar{display:none}
+#cinbar{display:flex;position:absolute;top:16px;right:62px;z-index:3;align-items:center;gap:4px;padding:3px;
+  color:var(--muted);border-radius:var(--r-pill);background:var(--glass-soft);box-shadow:0 0 0 1px var(--glass-line)}
+#cinbar svg{width:18px;height:18px}
+#cinbar button{width:34px;height:34px;padding:0}
+#cinbar button:not(:disabled):hover{background:var(--hover)}
+#cinbar #cly[aria-pressed=true]{color:var(--accent-ink)}
+#cinbar>svg,#cvl,body:not(.cin) #cvz{display:none}
+
+#np[data-presentation=art]{grid-template:minmax(0,1fr) auto/minmax(0,1fr);justify-items:center;align-items:center;gap:clamp(8px,2vh,22px);
+  padding:clamp(38px,5vh,58px) clamp(18px,4vw,56px) clamp(16px,4vh,42px);
+  background:radial-gradient(60% 85% at 50% 44%,color-mix(in srgb,var(--cu) 16%,transparent),transparent 72%),var(--bg)}
+#np[data-presentation=art] .np-art{display:grid;place-items:center;container-type:size;width:100%;height:100%;min-height:0}
+#np[data-presentation=art] #cw{width:min(calc(100cqw - 26px),calc(100cqh - 26px),780px)}
+#np[data-presentation=art] .np-side{height:auto;max-width:min(100%,48rem);text-align:center}
+#np[data-presentation=art] .np-kicker{display:none}
+#np[data-presentation=art] #np-title{font-size:clamp(1.25rem,2.5vw,2.1rem);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#np[data-presentation=art] #np-meta{margin-top:5px}
+#np[data-presentation=art] .np-next{justify-content:center;margin-top:7px;gap:6px 12px}
+#np[data-presentation=art] .np-next:has(#nx:empty):has(#left:empty){display:none}
+#np[data-presentation=lyrics]{grid-template:minmax(0,1fr)/minmax(0,1fr)}
+#np[data-presentation=lyrics] .np-art{display:none}
+#np[data-presentation=lyrics] .np-side{max-width:900px;justify-self:center;text-align:center;width:100%}
+@media (max-height:540px){
+  #np[data-presentation=art] .np-next{display:none}
+}
 
 /* ---------------------------------------------------------------- barra do player */
 #bar{grid-area:bar;display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,1.35fr) minmax(0,1fr);align-items:center;gap:20px;height:88px;padding:0 10px 0 8px;position:relative;z-index:6}
@@ -802,27 +826,13 @@ body.cin{--base:var(--bg);padding:0;gap:0;grid-template-rows:minmax(0,1fr);grid-
 .cin #cinx{display:grid}
 /* a barra flutua por cima e some quando o mouse para */
 .cin #bar{position:fixed;left:16px;right:16px;bottom:14px;height:84px;padding:0 14px;border-radius:var(--r-lg);background:var(--glass);-webkit-backdrop-filter:blur(16px) saturate(1.2);backdrop-filter:blur(16px) saturate(1.2);box-shadow:0 0 0 1px var(--glass-line),var(--glass-shadow)}
-.cin #cinbar{display:flex;position:absolute;top:18px;right:76px;z-index:3;align-items:center;gap:10px;color:var(--muted);padding:4px 6px 4px 12px;border-radius:var(--r-pill);background:var(--glass-soft);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 0 0 1px var(--glass-line)}
-.cin #cinbar svg{width:18px;height:18px}
-.cin #cinbar button{width:34px;height:34px;padding:0}
-.cin #cinbar button:hover{background:var(--hover)}
-#cvl{width:140px}
-/* no cinema a barra já tem volume: o painel de cima fica só com visual e letras */
-.cin #cinbar>svg,.cin #cvl{display:none}
-.cin #cinbar{padding:4px}
+.cin #cinbar{top:18px;right:76px;padding:4px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.cin #np[data-presentation=art]{padding-bottom:116px}
 body.fs #cw{width:min(100%,calc(100vh - 270px),520px)}
 .cin #bar,.cin #cinbar,.cin #cinx,.cin .np-next{transition:opacity var(--t-slow) var(--ease-warm)}
 .cin.idle{cursor:none}
 .cin.idle #bar,.cin.idle #cinbar,.cin.idle #cinx,.cin.idle .np-next{opacity:0}
 .cin #vzb{display:none}
-/* letras no cinema: 0 = só o disco; 1 = disco e letra; 2 = só a letra */
-body.cin:not(.cly1):not(.cly2) #np{grid-template-columns:minmax(0,1fr) auto}
-body.cin:not(.cly1):not(.cly2) #clyr{display:none}
-body.cin:not(.cly1):not(.cly2) .np-side{height:auto;justify-content:flex-end;align-self:end;max-width:30vw}
-body.cin:not(.cly1):not(.cly2) #cw{width:min(100%,calc(100vh - 200px))}
-.cin.cly2 #np{grid-template-columns:minmax(0,1fr)}
-.cin.cly2 #cw{display:none}
-.cin.cly2 .np-side{max-width:900px;justify-self:center;text-align:center;width:100%}
 .cin #clyr .ln{font-size:3.4vh}
 #cclk{display:none}
 .cin #cclk{display:block;position:fixed;top:22px;left:26px;right:auto;color:var(--muted);z-index:16;font:500 13px var(--font-mono);text-align:left;background:var(--glass-soft);box-shadow:0 0 0 1px var(--glass-line);padding:7px 12px;border-radius:var(--r-pill);transition:opacity var(--t-slow)}

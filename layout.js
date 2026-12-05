@@ -174,7 +174,7 @@
     'Biblioteca': { icon: 'album', sub: 'Capas, fotos e selos da sua coleção.',
       groups: [['Da internet', ['#netc', '#phc']], ['Exibição', ['#hrc']], ['Capas', ['[data-act="covreset"]']]] },
     'Letras': { icon: 'lyr', sub: 'Onde buscar a letra e como ela aparece.',
-      groups: [['Busca', ['#netl']], ['Aparência da letra', ['.ly-preview', '#lyst', '#lysz']]] },
+      groups: [['Busca', ['#netl']], ['Aparência da letra', ['#nply', '.ly-preview', '#lyst', '#lysz']]] },
     'Aplicativo': { icon: 'app', sub: 'Como o Cobre se comporta no Windows.' },
     'Conta': { icon: 'user', sub: 'Sua conta Cobre e os serviços conectados.' },
     'Backup das configurações': { icon: 'box', sub: 'Recupere a biblioteca e as preferências do Cobre.',

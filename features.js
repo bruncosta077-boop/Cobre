@@ -1439,7 +1439,7 @@ renderQueue = function () {
   const rest = q.slice(pos + 1, pos + 301);
   recs = recommend(t);
   el.innerHTML = `<div class="qh"><div class="qh-info"><b>Fila</b><span class="mu">${q.length - pos - 1} faixas a seguir</span></div><div class="qh-actions"><button class="lnk queue-save" data-qsave>Salvar fila completa como playlist</button><button class="lnk queue-clear" data-qclear>Limpar próximas</button></div></div>` +
-    '<p class="sec">Tocando agora</p>' + row(t, `data-p="${pos}"`, '▸', ' cur') + `<p class="mu np-info">${esc(info)}</p>` +
+    '<p class="sec">Tocando agora</p>' + row(t, `data-p="${pos}"`, '▸', true) + `<p class="mu np-info">${esc(info)}</p>` +
     (rest.length ? '<p class="sec">A seguir <span class="mu">(arraste para reordenar)</span></p>' + rest.map((x, i) => row(x, `data-p="${pos + 1 + i}" draggable="true"`, i + 1)).join('') : '<p class="mu more-note">Nada na fila depois desta faixa.</p>') +
     (recs.length ? '<p class="sec">Para ouvir depois</p><div class="rgrid">' + recs.map((x, i) => `<div class="card" data-ra="${i}"><div class="cv"></div><b>${esc(x.g.album || 'Sem álbum')}</b><i>${esc([x.g.artist, x.g.year || ''].filter(Boolean).join(' · '))}</i><span class="why">${esc(x.why)}</span></div>`).join('') + '</div>' : '');
   el.querySelectorAll('.row[data-p]').forEach((r) => { if (+r.dataset.p > pos) r.insertAdjacentHTML('beforeend', '<button class="ibtn qx" data-qrm title="Remover da fila" aria-label="Remover da fila"><svg><use href="#i-x"/></svg></button>'); });

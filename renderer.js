@@ -305,6 +305,7 @@ function fxHtml() {
 document.addEventListener('click', () => ctx.resume(), { once: true });
 let lib = [], view = [], q = [], pos = -1, shuffle = false, repeat = false, seeking = false;
 let lines = [], synced = false, li = -1, tab = 'lib', gs = [];
+let lyricsRequest = 0, hasLyrics = false;
 let mode = localStorage.mode || 'albums', scope = { artist: null, album: null }, net = localStorage.net !== '0';
 const cur = () => q[pos];
 const formatLabel = (track) => track.mqa ? 'MQA · áudio base' : track.fmt;
@@ -368,8 +369,8 @@ const bg = (el, t) => getCover(t).then((u) => { if (u && el?.isConnected) { el.s
 const lazy = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { lazy.unobserve(e.target); if (e.target._a) bgPhoto(e.target); else bg(e.target, e.target._t); } }), { rootMargin: '300px' });
 const review = (t) => api.open('https://www.google.com/search?q=' + encodeURIComponent(`${t.artist} ${t.album} album review`));
 
-const row = (t, attr, num, cls = '', extra = '') =>
-  `<div class="row${cls}" ${attr}><span class="n">${num}</span><span class="tt"><b>${esc(t.title)}</b><i>${esc(t.artist || 'Artista desconhecido')}${extra ? ' · ' + extra : ''}</i></span>` +
+const row = (t, attr, num, current = false, extra = '') =>
+  `<div class="row${current ? ' cur' : ''}" ${attr}><span class="n">${num}</span><span class="tt"><b>${esc(t.title)}</b><i>${esc(t.artist || 'Artista desconhecido')}${extra ? ' · ' + extra : ''}</i></span>` +
   `<span class="al">${esc(t.album)}</span><span><span class="fmt f-${esc(t.fmt.toLowerCase())}">${esc(formatLabel(t))}</span>${hrOn && t.hr ? '<span class="hrb" title="Hi-Res">Hi-Res</span>' : ''}</span><span class="d">${fmt(t.dur)}</span></div>`;
 
 let libraryLoad = 0;
@@ -407,6 +408,9 @@ function stopPhonePlayback() {
     fill($('#seek'));
     $('#cur').textContent = $('#tot').textContent = '0:00';
     for (const id of ['#lyr', '#clyr']) $(id).textContent = '';
+    lyricsRequest++;
+    hasLyrics = false;
+    applyCly();
     mark();
   } else {
     const playing = cur();
@@ -884,7 +888,7 @@ function render() {
     const list = view;
     const makeRow = (i) => {
       const t = list[i];
-      return row(t, `data-i="${i}"`, a ? albumNumber(t, i) : i + 1, t === cur() ? 'cur' : '', cnt ? cnt.get(t.path) + '×' : '');
+      return row(t, `data-i="${i}"`, a ? albumNumber(t, i) : i + 1, t === cur(), cnt ? cnt.get(t.path) + '×' : '');
     };
     if (list.length > 300) trackWindow.mount(libraryKey(), list.length, makeRow, head);
     else {
@@ -1089,6 +1093,7 @@ function toggle() {
 }
 
 async function loadLyrics(t) {
+  const request = ++lyricsRequest;
   lines = []; synced = false; li = -1;
   for (const id of ["#lyr", "#clyr"]) {
     const panel = $(id);
@@ -1096,7 +1101,7 @@ async function loadLyrics(t) {
     panel.textContent = "Buscando letra…";
   }
   const text = t.phoneTrack ? '' : await api.lyrics(t.path, { title: t.title, artist: t.artist, album: t.album, dur: t.dur }, netL).catch(() => '');
-  if (cur() !== t) return;
+  if (request !== lyricsRequest || cur() !== t) return;
   lines = []; li = -1;
   const plain = [];
   for (const raw of text.split(/\r?\n/)) {
@@ -1109,12 +1114,14 @@ async function loadLyrics(t) {
   if (synced) lines.sort((a, b) => a.t - b.t); else lines = plain;
   const el = $('#lyr');
   el.className = synced ? '' : 'plain';
-  el.innerHTML = lines.some((l) => l.x)
+  hasLyrics = lines.some((l) => l.x);
+  el.innerHTML = hasLyrics
     ? lines.map((l, i) => `<p class="ln" data-i="${i}">${esc(l.x) || '♪'}</p>`).join('')
     : t.phoneTrack ? '<p class="empty">Letra indisponível para esta faixa do celular.</p>' :
       '<p class="empty">Sem letra para esta música. Coloque um arquivo .lrc (com tempo) ou .txt com o mesmo nome ao lado do arquivo de áudio, ou grave a letra nas tags do arquivo.</p>';
   el.scrollTop = 0;
-  const cl = $('#clyr'); cl.innerHTML = el.innerHTML; cl.className = el.className; cl.scrollTop = 0;
+  const cl = $('#clyr'); cl.innerHTML = hasLyrics ? el.innerHTML : ''; cl.className = el.className; cl.scrollTop = 0;
+  applyCly();
 }
 
 function syncLyrics() {
@@ -1127,7 +1134,7 @@ function syncLyrics() {
   $('#lyr').querySelector('.on')?.classList.remove('on');
   const cp = $('#clyr').children;
   $('#clyr').querySelector('.on')?.classList.remove('on');
-  if (cp[k]) { cp[k].classList.add('on'); if (cinema) cp[k].scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+  if (cp[k]) { cp[k].classList.add('on'); if (cinema && !$('#clyr').hidden) cp[k].scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
   if (ps[k]) {
     ps[k].classList.add('on');
     if (tab === 'lyr') ps[k].scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -1432,6 +1439,7 @@ function gearHtml() {
     '<label class="net"><input type="checkbox" id="phc"' + (phOn ? ' checked' : '') + '> Foto do artista na aba Artistas</label>' +
     '<label class="net"><input type="checkbox" id="hrc"' + (hrOn ? ' checked' : '') + '> Selo Hi-Res nas faixas</label>' +
     '<p class="settings-section">Letras</p><label class="net"><input type="checkbox" id="netl"' + (netL ? ' checked' : '') + '> Buscar letras automaticamente</label>' +
+    '<label class="net"><input type="checkbox" id="nply"' + (npLyrics ? ' checked' : '') + '> Mostrar letra em Tocando agora</label>' +
     '<div class="pr"><select id="lyst">' + opts([['', 'Padrão'], ['hc', 'Alto contraste'], ['ac', 'Cor de destaque']], localStorage.lyst || '') + '</select>' +
     '<select id="lysz">' + opts([['', 'Tamanho normal'], ['l', 'Grande'], ['xl', 'Enorme']], localStorage.lysz || '') + '</select></div>' +
     '<p class="settings-section">Aplicativo</p><label class="net"><input type="checkbox" id="bgc"' + (localStorage.bg !== '0' ? ' checked' : '') + '> Continuar tocando ao fechar a janela</label>' +
@@ -1503,6 +1511,7 @@ $('#pop').onchange = (e) => {
   else if (t.id === 'lyst' || t.id === 'lysz') { localStorage[t.id] = t.value; applyLy(); }
   else if (t.id === 'phc') { phOn = t.checked; localStorage.ph = phOn ? '1' : '0'; render(); }
   else if (t.id === 'netl') { netL = t.checked; localStorage.netl = netL ? '1' : '0'; }
+  else if (t.id === 'nply') setNpLyrics(t.checked);
   else if (t.id === 'fpre') {
     const p = PRESETS.find(([n]) => n === t.value);
     if (p[1]) { fx.bands = p[1].slice(); fx.preset = t.value; document.querySelectorAll('.vs').forEach((s, i) => { s.value = fx.bands[i]; }); fxSave(); }
@@ -1575,7 +1584,7 @@ function renderQueue() {
   const info = [t.album, al?.year, al?.genre, al && al.tracks.length + ' faixas', al?.dur ? fmtLong(al.dur) : ''].filter(Boolean).join(' · ');
   const rest = q.slice(pos + 1);
   recs = recommend(t);
-  el.innerHTML = '<p class="sec">Tocando agora</p>' + row(t, `data-p="${pos}"`, '▸', ' cur') + `<p class="mu np-info">${esc(info)}</p>` +
+  el.innerHTML = '<p class="sec">Tocando agora</p>' + row(t, `data-p="${pos}"`, '▸', true) + `<p class="mu np-info">${esc(info)}</p>` +
     (rest.length ? '<p class="sec">A seguir</p>' + rest.slice(0, 10).map((x, i) => row(x, `data-p="${pos + 1 + i}"`, i + 1)).join('') + (rest.length > 10 ? `<p class="mu more-note">e mais ${rest.length - 10} na fila</p>` : '') : '') +
     (recs.length ? '<p class="sec">Para ouvir depois</p><div class="rgrid">' + recs.map((x, i) => `<div class="card" data-ra="${i}"><div class="cv"></div><b>${esc(x.g.album || 'Sem álbum')}</b><i>${esc([x.g.artist, x.g.year || ''].filter(Boolean).join(' · '))}</i><span class="why">${esc(x.why)}</span></div>`).join('') + '</div>' : '');
   el.querySelectorAll('.rgrid .cv').forEach((c, i) => { c._t = recs[i].g.tracks[0]; lazy.observe(c); });
@@ -1690,12 +1699,39 @@ addEventListener('mouseup', () => { clearTimeout(holdT); if (held) { $('#big').h
 addEventListener('dragstart', () => { clearTimeout(holdT); if (held) { $('#big').hidden = true; held = false; } }, true);
 $('#grid').addEventListener('click', (e) => { if (held) { e.stopPropagation(); e.preventDefault(); } }, true);
 
-let anAbort = false, clyN = +localStorage.cly || 0;
-function applyCly() { document.body.classList.remove('cly1', 'cly2'); if (clyN) document.body.classList.add('cly' + clyN); }
-$('#cly').onclick = () => { clyN = (clyN + 1) % 3; localStorage.cly = clyN; applyCly(); setTimeout(sizeCv, 60); };
+let anAbort = false, clyN = ['1', '2'].includes(localStorage.cly) ? Number(localStorage.cly) : 0;
+let npLyrics = localStorage.npLyrics !== '0';
+function applyCly() {
+  const choice = cinema ? clyN : Number(npLyrics);
+  const mode = hasLyrics ? choice : 0;
+  $('#np').dataset.presentation = ['art', 'split', 'lyrics'][mode];
+  const panel = $('#clyr'), button = $('#cly');
+  panel.hidden = mode === 0;
+  button.disabled = !hasLyrics;
+  const label = !hasLyrics ? 'Letra indisponível' : mode === 0 ? 'Mostrar letra' :
+    cinema && mode === 1 ? 'Ver só a letra' : 'Ocultar letra';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  if (cinema) button.removeAttribute('aria-pressed');
+  else button.setAttribute('aria-pressed', String(mode > 0));
+  if (mode > 0) requestAnimationFrame(() => {
+    const active = panel.querySelector('.ln.on');
+    if (active && panel.clientHeight) panel.scrollTop = active.offsetTop - (panel.clientHeight - active.offsetHeight) / 2;
+  });
+}
+function setNpLyrics(on) {
+  npLyrics = on;
+  localStorage.npLyrics = on ? '1' : '0';
+  applyCly();
+}
+$('#cly').onclick = () => {
+  if (!cinema) { setNpLyrics(!npLyrics); return; }
+  clyN = (clyN + 1) % 3;
+  localStorage.cly = clyN;
+  applyCly();
+};
 $('#cvl').oninput = (e) => { $('#vol').value = e.target.value; $('#vol').oninput({ target: $('#vol') }); fill(e.target); };
 $('#clyr').onclick = (e) => { const p = e.target.closest('.ln'); if (p && synced) audio.currentTime = lines[p.dataset.i].t; };
-applyCly();
 
 function fft(re, im) {
   const n = re.length;
@@ -2103,15 +2139,14 @@ function applyLy() {
 }
 function idleKick() { document.body.classList.remove('idle'); clearTimeout(idleT); if (cinema) idleT = setTimeout(() => document.body.classList.add('idle'), 3000); }
 function sizeCv() {
-  if (!cinema) return;
-  const b = cv.getBoundingClientRect();
-  if (b.width > 50 && b.height > 50) { cv.width = Math.round(b.width); cv.height = Math.round(b.height); }
+  const size = Math.min(960, Math.round(cv.clientWidth));
+  if (size > 50 && (cv.width !== size || cv.height !== size)) cv.width = cv.height = size;
 }
 function setCinema(on) {
   cinema = on; document.body.classList.toggle('cin', on); document.body.classList.remove('idle'); clearTimeout(idleT);
   if (on) { document.body.classList.remove('fs'); api.fullscreen(true); idleKick(); $('#cvl').value = $('#vol').value; fill($('#cvl')); }
-  else { cv.width = cv.height = 640; api.fullscreen(false); }
-  sizeCv();
+  else api.fullscreen(false);
+  applyCly();
 }
 { const ro = new ResizeObserver(sizeCv); ro.observe($('#cw')); ro.observe($('#viz')); }
 addEventListener('mousemove', idleKick);
@@ -2122,6 +2157,7 @@ $('#pw').onclick = async () => {
   if (x.v) api.quit();
 };
 applyLy();
+applyCly();
 api.setBg(localStorage.bg !== '0');
 
 let netL = localStorage.netl !== '0';

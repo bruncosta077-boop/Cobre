@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.41.0 — Visual em destaque e alinhamento das faixas
+
+- Quando a faixa está sem letra, o player centraliza o visual escolhido e reserva mais espaço para a capa, o vinil, o VU ou o espectro, inclusive em tela cheia e no modo Cinema.
+- Use o ícone de letra em **Tocando agora** ou ajuste o padrão em **Preferências → Letras → Mostrar letra em Tocando agora**.
+- A faixa em reprodução mantém o alinhamento das colunas na página do álbum.
+
 ## 3.40.0 — Retomada da biblioteca do celular
 
 - Durante uma queda de Wi-Fi, o catálogo e as capas já carregadas continuam disponíveis na tela. O player mostra **Reconectando ao celular**.

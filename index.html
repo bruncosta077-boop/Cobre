@@ -122,8 +122,8 @@
   <div id="queue" hidden></div>
   <div id="lyr" hidden></div>
 </section>
-<aside id="np" aria-label="Tocando agora">
-  <div id="cw"><div id="cover" aria-label="Capa do álbum">Sem capa</div><canvas id="viz" width="640" height="640" hidden></canvas><button id="vzb" aria-label="Trocar visual" title="Trocar visual"><svg><use href="#i-viz"/></svg></button><button id="vnb" data-pop hidden aria-label="Ajustes do vinil" title="Ajustes do vinil"><svg><use href="#i-fx"/></svg></button></div>
+<aside id="np" aria-label="Tocando agora" data-presentation="art">
+  <div class="np-art"><div id="cw"><div id="cover" aria-label="Capa do álbum">Sem capa</div><canvas id="viz" width="640" height="640" hidden></canvas><button id="vzb" aria-label="Trocar visual" title="Trocar visual"><svg><use href="#i-viz"/></svg></button><button id="vnb" data-pop hidden aria-label="Ajustes do vinil" title="Ajustes do vinil"><svg><use href="#i-fx"/></svg></button></div></div>
   <div class="np-side">
     <div class="np-head">
       <p class="np-kicker">Tocando agora</p>
@@ -131,9 +131,9 @@
       <p id="np-meta"></p>
       <div class="np-next"><div id="nx"></div><div id="left"></div></div>
     </div>
-    <div id="clyr"></div>
+    <div id="clyr" hidden></div>
   </div>
-  <div id="cinbar"><svg><use href="#i-vol"/></svg><input type="range" id="cvl" min="0" max="100" value="80" aria-label="Volume"><button id="cvz" aria-label="Trocar visual" title="Trocar visual"><svg><use href="#i-viz"/></svg></button><button id="cly" aria-label="Letras no modo cinema" title="Letras (alternar)"><svg><use href="#i-lyr"/></svg></button></div>
+  <div id="cinbar"><svg><use href="#i-vol"/></svg><input type="range" id="cvl" min="0" max="100" value="80" aria-label="Volume"><button id="cvz" aria-label="Trocar visual" title="Trocar visual"><svg><use href="#i-viz"/></svg></button><button id="cly" aria-controls="clyr" aria-label="Letra indisponível" title="Letra indisponível" disabled><svg><use href="#i-lyr"/></svg></button></div>
   <button id="npx" aria-label="Fechar Tocando agora" title="Fechar (Esc)"><svg><use href="#i-down"/></svg></button>
 </aside>
 <footer id="bar" aria-label="Player">
