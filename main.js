@@ -844,7 +844,7 @@ app.on('window-all-closed', () => { if (win) app.quit(); });
 let cobreFeatures = {}, cobreIdentity = {};
 try { cobreIdentity = require('./cobre-id-main').init({ app, ipcMain, BrowserWindow, safeStorage, version: app.getVersion(), fromPlayer, remoteHostActive: () => Boolean(cobreFeatures.isRemoteActive?.()), metadataChanged: installSharedMetadata, remoteIdentityChanged: () => cobreFeatures.refreshDiscovery?.() }) || {}; } catch (e) { console.error('cobre-id', e); }
 try {
-  cobreFeatures = require('./features-main')({ app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin: () => win, fromPlayer, authorizeHostGrant: (token) => cobreIdentity.validateHostGrant?.(token), H: { fetchOnline, applySharedMetadata, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB, mediaUrl } }) || {};
+  cobreFeatures = require('./features-main')({ app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin: () => win, fromPlayer, authorizeHostGrant: (token) => cobreIdentity.validateHostGrant?.(token), hostGrantContext: cobreIdentity.hostGrantContext, H: { fetchOnline, applySharedMetadata, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB, mediaUrl } }) || {};
 } catch (e) { console.error('features-main', e); }
 try { require('./update-main')({ app, ipcMain, getWin: () => win }); } catch (e) { console.error('cobre-updater', e); }
 

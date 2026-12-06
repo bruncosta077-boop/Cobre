@@ -17,7 +17,7 @@ module.exports = function (X) {
   const norm2 = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\(\[].*?[\)\]]/g, '').replace(/\b(deluxe|remaster(ed)?|edition|expanded|anniversary|version|bonus|special)\b.*$/, '').replace(/[^a-z0-9]/g, '');
   const cl = (s) => String(s || '').replace(/["\\]/g, '');
   const send = (ch, ...a) => { const w = getWin(); if (w && !w.isDestroyed()) w.webContents.send(ch, ...a); };
-  const authorizeHostGrant = createHostGrantAuthorizer({ validate: (token) => {
+  const authorizeHostGrant = createHostGrantAuthorizer({ context: X.hostGrantContext, validate: (token) => {
     if (typeof X.authorizeHostGrant !== 'function') throw new Error('Cobre ID authorization is unavailable');
     return X.authorizeHostGrant(token);
   }, ttlMs: 5_000 });
@@ -472,7 +472,8 @@ module.exports = function (X) {
   });
   ipcMain.handle('remoteStatus', () => {
     const tailscaleIp = srv ? findTailscaleIPv4(os.networkInterfaces()) : '';
-    return { on: !!srv, url: srv ? `http://${lanIp()}:8787` : '', tailscaleUrl: tailscaleIp ? `http://${tailscaleIp}:8787` : '' };
+    return { on: !!srv?.listening, accountLinked: !!X.hostGrantContext?.(),
+      url: srv?.listening ? `http://${lanIp()}:8787` : '', tailscaleUrl: tailscaleIp ? `http://${tailscaleIp}:8787` : '' };
   });
   ipcMain.handle('remoteSet', (_e, on) => { if (on) startRemote(); else stopRemote(); return true; });
   ipcMain.handle('credits', async (_e, artist, album) => {

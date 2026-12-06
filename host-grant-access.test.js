@@ -59,3 +59,26 @@ test('concurrent track and catalog requests share validation without extending a
   assert.equal((await authorize(token, 'stream')).status, 401);
   assert.equal(requests, 2);
 });
+
+test('network outage only preserves an already validated read grant within its original deadline and account', async () => {
+  let clock = 1000, account = 'original', failure;
+  const token = 'x'.repeat(50);
+  const authorize = createHostGrantAuthorizer({ now: () => clock, context: () => account, validate: async () => {
+    if (failure) throw failure;
+    return { active: true, scopes: ['stream', 'library.read', 'playback.control'], tokenExpiresAt: 21_000 };
+  } });
+  assert.equal((await authorize(token, 'stream')).ok, true);
+  clock = 7_000;
+  failure = Object.assign(new Error('offline'), { code: 'network' });
+  assert.equal((await authorize(token, 'stream')).ok, true);
+  assert.equal((await authorize(token, 'playback.control')).status, 503);
+  assert.equal((await authorize('z'.repeat(50), 'stream')).status, 503);
+  account = 'changed';
+  assert.equal((await authorize(token, 'stream')).status, 503);
+  account = 'original';
+  clock = 21_000;
+  assert.equal((await authorize(token, 'stream')).status, 503);
+  clock = 22_000;
+  failure = Object.assign(new Error('revoked'), { status: 401, code: 'host_grant_revoked' });
+  assert.equal((await authorize(token, 'stream')).code, 'host_grant_revoked');
+});

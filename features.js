@@ -714,7 +714,8 @@ async function remoteDlg() {
   setTimeout(() => { if ($('#rurl')) $('#rurl').select(); }, 60);
   const connect = '<section class="connect-panel" aria-label="Cobre Connect"><h4>Cobre Connect</h4><div class="connect-list"></div><p class="mu connect-message" role="status">Consultando aparelhos…</p></section>';
   const phone = `<section class="connect-panel phone-library-panel" aria-label="Biblioteca do celular"><h4>Biblioteca do celular</h4><div class="connect-list"></div><p class="mu connect-message" role="status"></p><div class="pr"><button class="lnk" data-phone-refresh>Atualizar</button>${activePhone ? '<button class="lnk" data-phone-back>Voltar à biblioteca do computador</button>' : ''}</div></section>`;
-  const result = dlg({ title: 'Conexões', html: connect + phone + html, buttons: s.on ? [{ label: 'Fechar', v: false }, ...(pendingRequests.length ? [{ label: `Aprovar pedidos (${pendingRequests.length})`, v: 'requests' }] : []), ...(pairing ? [{ label: 'Novo QR', v: 'qr' }] : []), { label: 'Desligar', v: 'off', danger: true }] : [{ label: 'Agora não', v: false }, { label: 'Ligar', v: 'on' }] });
+  const status = `<p class="mu">Conta Cobre ${s.accountLinked ? 'vinculada' : 'não vinculada'} · Biblioteca deste computador ${s.on ? 'em compartilhamento' : 'com compartilhamento desligado'}</p>`;
+  const result = dlg({ title: 'Conexões', html: status + connect + phone + html, buttons: s.on ? [{ label: 'Fechar', v: false }, ...(pendingRequests.length ? [{ label: `Aprovar pedidos (${pendingRequests.length})`, v: 'requests' }] : []), ...(pairing ? [{ label: 'Novo QR', v: 'qr' }] : []), { label: 'Desligar', v: 'off', danger: true }] : [{ label: 'Agora não', v: false }, { label: 'Ligar', v: 'on' }] });
   const stopConnect = startConnectPanel($('.connect-panel'));
   const stopPhone = startPhoneLibraryPanel($('.phone-library-panel'), $('#cfm')._done);
   const r = await result.finally(() => { stopConnect(); stopPhone(); });

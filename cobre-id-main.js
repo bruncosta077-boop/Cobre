@@ -233,6 +233,7 @@ function init(c) {
   app.on('before-quit', () => { phone.clear(); stopBeat(); if (promptTimer) clearTimeout(promptTimer); });
   return {
     validateHostGrant: (grantToken) => make().validateHostGrant(grantToken),
+    hostGrantContext: metadataScope,
     readPhoneMedia: (request, url) => phone.fetch(request, url),
     readMetadataArtwork: (edition, hash) => make().exchangeLibraryEdits({ hostId: make().info.deviceId, action: 'artwork', edition, hash }),
   };

@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.44.0 — Conexão e continuidade
+
+- O Desktop mantém a leitura da biblioteca e do áudio por até 30 segundos após a última validação se o Server perder a conexão. A validade original da permissão continua valendo.
+- Conexões mostra separadamente a conta vinculada e o compartilhamento da biblioteca deste computador.
+
 ## 3.43.0 — Transições de álbuns
 
 - A capa acompanha a abertura do álbum nas visualizações Redondas, Quadradas e Discos. No carrossel, o vinil desliza para fora da capa e fica parcialmente visível no detalhe.
