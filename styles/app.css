@@ -335,6 +335,14 @@ body:has(#play[aria-label="Pausar"]) #play{box-shadow:0 4px 12px #0005,inset 0 0
     repeating-radial-gradient(circle,#1d1916 0px,#24201d 2px,#191613 3px,#191613 5px);
   box-shadow:0 0 0 1px var(--line),0 8px 20px #0003;
 }
+.record-label{
+  position:absolute;inset:38%;border-radius:50%;background:#76553d center/cover;
+  box-shadow:inset 0 0 0 1px #f2ddba28;
+}
+.record-label::after{
+  content:"";position:absolute;inset:43%;border-radius:50%;background:#171411;
+  box-shadow:0 0 0 1px #f2ddba38;
+}
 .record-caption{display:grid;grid-template-columns:36px minmax(0,1fr) 36px;align-items:center;gap:12px;width:min(420px,88%);margin:0 auto;text-align:center}
 .record-prev svg{transform:rotate(180deg)}
 .record-caption button:disabled{opacity:.28;cursor:default}
@@ -345,8 +353,10 @@ body:has(#play[aria-label="Pausar"]) #play{box-shadow:0 4px 12px #0005,inset 0 0
 .record-meta small{font:var(--fs-micro) var(--font-mono);color:var(--muted);margin-top:9px}
 @media(prefers-reduced-motion:reduce){.record-item{transition:none}}
 
-.record-flight{position:fixed;inset:0;z-index:15;pointer-events:none}
-.record-flight .record-sleeve,.record-flight .record-vinyl{right:auto;transform-origin:top left}
+.album-flight{position:fixed;inset:0;z-index:15;pointer-events:none}
+.album-flight > span{position:absolute;right:auto;display:block;transform-origin:top left}
+.album-flight-cover{background:var(--cover-empty) center/cover}
+.album-flight-cover::after{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--sheen)}
 
 
 #grid.windowed,#list.windowed{overflow-anchor:none;position:relative}
@@ -417,6 +427,14 @@ body:has(#play[aria-label="Pausar"]) .row.cur .n::before{animation:bars 1.1s var
 .ah .cv{width:184px;flex:none;box-shadow:0 0 0 1px var(--line),var(--shadow-lift)}
 [data-theme=light] .ah .cv{box-shadow:0 0 0 1px var(--line),0 24px 60px #2a1a0e2e}
 .ah .cv:hover{transform:none}
+.album-art{--album-cover:clamp(116px,20vw,184px);position:relative;display:flex;flex:none}
+.ah .album-art > .cv{width:var(--album-cover);z-index:1}
+.album-art:is(.album-art--square,.album-art--records) > .cv{border-radius:var(--r-md)}
+.album-art--records{padding-inline-end:calc(var(--album-cover) * .32)}
+.album-art--records .record-vinyl{
+  top:5%;left:calc(var(--album-cover) * .41);right:auto;width:calc(var(--album-cover) * .9);height:auto;aspect-ratio:1;
+}
+#album-title:focus{outline:0}
 #cover,.ah .cv{cursor:zoom-in}
 .ah>div:last-child{min-width:0}
 .ah h2{margin:0;font-size:var(--fs-hero);font-weight:800;line-height:1.04;letter-spacing:-.032em;text-wrap:balance;overflow-wrap:anywhere}

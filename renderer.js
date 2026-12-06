@@ -552,6 +552,7 @@ function libraryWindow(root, artGrid) {
   return {
     clear,
     schedule,
+    flush() { cancelAnimationFrame(frame); update(); },
     mount(key, count, create, head = '') {
       clear();
       root.classList.add('windowed');
@@ -592,6 +593,17 @@ function animatePanel(panel) {
 
 const albumLayouts = [['round', 'Redondas'], ['square', 'Quadradas'], ['records', 'Discos']];
 const albumLayout = () => albumLayouts.find(([value]) => value === localStorage.albumLayout)?.[0] || 'round';
+const recordDisc = '<span class="record-vinyl" aria-hidden="true"><span class="record-label"></span></span>';
+const albumArtwork = (layout) => '<div class="album-art album-art--' + layout + '">' +
+  (layout === 'records' ? recordDisc : '') + '<div class="cv" id="ahc"></div></div>';
+
+function setAlbumArt(cover, track) {
+  const label = cover.parentElement.querySelector('.record-label');
+  void bg(cover, track).then(() => {
+    if (label?.isConnected) label.style.backgroundImage = cover.style.backgroundImage;
+  });
+}
+
 const recordSelections = new Map();
 function rememberRecord(key, album) {
   recordSelections.delete(key);
@@ -600,60 +612,144 @@ function rememberRecord(key, album) {
 }
 
 
-let openingRecord = false;
-let cancelRecordFlight;
-function openRecordAlbum(album, card) {
-  const sleeve = card.querySelector('.record-sleeve');
-  const disc = card.querySelector('.record-vinyl');
-  const origin = sleeve.getBoundingClientRect();
-  const shouldAnimate = origin.width > 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const art = shouldAnimate ? sleeve.cloneNode(true) : null;
-  const vinyl = shouldAnimate ? disc.cloneNode(true) : null;
-  const discOrigin = shouldAnimate ? disc.getBoundingClientRect() : null;
-  const corner = shouldAnimate ? getComputedStyle(sleeve).borderRadius : '';
-  openingRecord = shouldAnimate;
-  try {
-    rolled = false;
-    scope.album = album;
-    render();
-  } finally {
-    openingRecord = false;
-  }
-  const destination = $('#ahc');
-  if (!art || !destination) return;
-  const target = destination.getBoundingClientRect();
-  if (!target.width || !target.height) return;
+const albumMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let albumOrigin;
+let sharedAlbumChange = false;
+let cancelAlbumFlight;
 
-  const flight = document.createElement('div');
-  flight.className = 'record-flight';
-  flight.setAttribute('aria-hidden', 'true');
-  for (const [piece, bounds] of [[vinyl, discOrigin], [art, origin]]) {
-    Object.assign(piece.style, {
-      left: bounds.left + 'px', top: bounds.top + 'px', width: bounds.width + 'px', height: bounds.height + 'px',
-    });
-    flight.append(piece);
+function captureAlbumPiece(element, panel, kind) {
+  if (!element || albumMotion.matches) return null;
+  const bounds = element.getBoundingClientRect();
+  const clip = panel.getBoundingClientRect();
+  const visible = Math.min(bounds.right, clip.right, innerWidth) - Math.max(bounds.left, clip.left, 0);
+  const height = Math.min(bounds.bottom, clip.bottom, innerHeight) - Math.max(bounds.top, clip.top, 0);
+  if (!bounds.width || !bounds.height || visible < bounds.width * .78 || height < bounds.height * .78) return null;
+  const paint = getComputedStyle(element);
+  const piece = document.createElement('span');
+  piece.className = kind === 'vinyl' ? 'record-vinyl' : 'album-flight-cover';
+  Object.assign(piece.style, {
+    left: bounds.left + 'px', top: bounds.top + 'px', width: bounds.width + 'px', height: bounds.height + 'px',
+    backgroundImage: paint.backgroundImage, backgroundColor: paint.backgroundColor, boxShadow: paint.boxShadow,
+    borderRadius: paint.borderRadius,
+  });
+  if (kind === 'vinyl') {
+    const label = element.firstElementChild;
+    if (label) piece.append(label.cloneNode(false));
   }
-  document.body.append(flight);
-  const options = { duration: 280, easing: 'cubic-bezier(.22,.8,.24,1)', fill: 'both' };
-  const recordMotion = vinyl.animate([
-    { transform: 'translateX(0)', opacity: 1 },
-    { transform: 'translateX(' + (origin.left - discOrigin.left) + 'px)', opacity: 0 },
-  ], { ...options, duration: 145 });
-  const artMotion = art.animate([
-    { transform: 'none', borderRadius: corner },
-    { transform: 'translate(' + (target.left - origin.left) + 'px,' + (target.top - origin.top) +
-      'px) scale(' + target.width / origin.width + ',' + target.height / origin.height + ')',
-      borderRadius: getComputedStyle(destination).borderRadius },
-  ], options);
-  const reveal = destination.animate([{ opacity: 0 }, { opacity: 0, offset: .88 }, { opacity: 1 }], options);
-  const cleanUp = () => {
-    if (cancelRecordFlight === cleanUp) cancelRecordFlight = null;
-    flight.remove();
-    for (const motion of [recordMotion, artMotion, reveal]) motion.cancel();
-  };
-  cancelRecordFlight = cleanUp;
-  artMotion.finished.then(cleanUp, cleanUp);
+  return { piece, bounds, radius: paint.borderRadius };
 }
+
+function flyAlbum(from, to, returning) {
+  if (!from.cover || !to.cover || albumMotion.matches) return false;
+  const layer = document.createElement('div');
+  layer.className = 'album-flight';
+  layer.setAttribute('aria-hidden', 'true');
+  const duration = returning ? 280 : 380;
+  const options = { duration, easing: 'cubic-bezier(.26,.78,.2,1)', fill: 'both' };
+  const motions = [];
+  document.body.append(layer);
+  const fly = (start, end, vinyl) => {
+    if (!start || !end) return;
+    layer.append(start.piece);
+    const a = start.bounds, b = end.bounds;
+    const position = 'translate(' + (b.left - a.left) + 'px,' + (b.top - a.top) + 'px) scale(' +
+      b.width / a.width + ',' + b.height / a.height + ')';
+    const move = start.piece.animate([
+      { transform: 'none', borderRadius: start.radius },
+      { transform: position, borderRadius: end.radius },
+    ], options);
+    motions.push(move);
+    if (vinyl) {
+      const label = start.piece.firstElementChild;
+      if (label) motions.push(label.animate([{ transform: 'rotate(0deg)' },
+        { transform: 'rotate(' + (returning ? -62 : 72) + 'deg)' }], options));
+    }
+    return move;
+  };
+  fly(from.vinyl, to.vinyl, true);
+  const flight = fly(from.cover, to.cover, false);
+  for (const element of [to.coverElement, from.vinyl && to.vinyl && to.vinylElement]) {
+    if (element) motions.push(element.animate([{ opacity: 0 }, { opacity: 0, offset: .92 }, { opacity: 1 }], options));
+  }
+  if (!returning) {
+    const detail = $('#list .ah-details');
+    if (detail) motions.push(detail.animate([{ opacity: .2, transform: 'translateX(8px)' },
+      { opacity: 1, transform: 'none' }], { duration: 245, delay: 65, easing: options.easing }));
+    [...$('#list').querySelectorAll(':scope > .row')].slice(0, 4).forEach((row, index) => {
+      motions.push(row.animate([{ opacity: .38, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 182, delay: 45 + index * 23, easing: options.easing }));
+    });
+  }
+  const clear = () => {
+    if (cancelAlbumFlight === clear) cancelAlbumFlight = null;
+    layer.remove();
+    motions.forEach(motion => motion.cancel());
+  };
+  cancelAlbumFlight = clear;
+  flight.finished.then(clear, clear);
+  return true;
+}
+
+function albumParts(panel, coverElement, vinylElement) {
+  return {
+    cover: captureAlbumPiece(coverElement, panel, 'cover'),
+    vinyl: captureAlbumPiece(vinylElement, panel, 'vinyl'),
+    coverElement, vinylElement,
+  };
+}
+
+function detailAlbumParts() {
+  const panel = $('#list');
+  return albumParts(panel, $('#ahc'), panel.querySelector('.album-art .record-vinyl'));
+}
+
+function renderSharedAlbum(animate) {
+  sharedAlbumChange = animate;
+  try { render(); } finally { sharedAlbumChange = false; }
+}
+
+function openLibraryAlbum(album, card, record = false) {
+  if (!album) return;
+  const grid = $('#grid');
+  albumOrigin = { albumKey: album.key, library: libraryKey(), top: grid.scrollTop };
+  const from = albumParts(grid, card.querySelector(record ? '.record-sleeve' : '.cv'), card.querySelector('.record-vinyl'));
+  rolled = false;
+  scope.album = album;
+  saveLibraryScroll(libraryKey(), 0);
+  $('#list').scrollTop = 0;
+  renderSharedAlbum(!!from.cover);
+  $('#album-title')?.focus({ preventScroll: true });
+  if (from.cover && !flyAlbum(from, detailAlbumParts(), false)) animatePanel($('#list'));
+}
+
+function closeLibraryAlbum() {
+  if (!scope.album) return;
+  const origin = albumOrigin?.albumKey === scope.album.key ? albumOrigin : null;
+  const from = origin && detailAlbumParts();
+  albumOrigin = null;
+  rolled = false;
+  scope.album = null;
+  const restore = origin && origin.library === libraryKey();
+  if (restore) saveLibraryScroll(origin.library, origin.top);
+  renderSharedAlbum(!!(restore && from.cover));
+  if (!restore) return;
+  const grid = $('#grid');
+  grid.scrollTop = origin.top;
+  gridWindow.flush();
+  const index = gs.findIndex(album => album.key === origin.albumKey);
+  const record = grid.classList.contains('records-view');
+  const card = index < 0 ? null : record ? grid.querySelector('.record-item[aria-current="true"]') :
+    grid.querySelector('.card[data-i="' + index + '"]');
+  (record ? grid.querySelector('.record-viewport') : card || $('#q'))?.focus({ preventScroll: true });
+  if (from?.cover) {
+    const to = albumParts(grid, card?.querySelector(record ? '.record-sleeve' : '.cv'), card?.querySelector('.record-vinyl'));
+    if (!flyAlbum(from, to, true)) animatePanel(grid);
+  }
+}
+
+albumMotion.addEventListener('change', () => cancelAlbumFlight?.());
+addEventListener('resize', () => cancelAlbumFlight?.());
+$('#main').addEventListener('wheel', () => cancelAlbumFlight?.(), { passive: true });
 
 function renderRecordBrowser(albums) {
   const grid = $('#grid'), key = libraryKey();
@@ -691,10 +787,10 @@ function renderRecordBrowser(albums) {
         card.tabIndex = -1;
         card.dataset.record = position;
         card.setAttribute('aria-label', album.album || 'Sem álbum');
-        card.innerHTML = '<span class="record-vinyl" aria-hidden="true"></span><span class="record-sleeve" aria-hidden="true"></span>';
+        card.innerHTML = recordDisc + '<span class="record-sleeve" aria-hidden="true"></span>';
         track.append(card);
         slots.set(position, card);
-        bg(card.querySelector('.record-sleeve'), album.tracks[0]);
+        setAlbumArt(card.querySelector('.record-sleeve'), album.tracks[0]);
       }
       const offset = position - index;
       card.style.setProperty('--slot', offset);
@@ -752,11 +848,15 @@ function renderRecordBrowser(albums) {
   function open() {
     finishWheel();
     rememberRecord(key, at(index));
-    openRecordAlbum(at(index), slots.get(index));
+    openLibraryAlbum(at(index), slots.get(index), true);
   }
 
   viewport.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && event.target === viewport) { event.preventDefault(); return open(); }
+    if ((event.key === 'Enter' || event.key === ' ') && event.target === viewport) {
+      event.preventDefault();
+      if (!event.repeat) open();
+      return;
+    }
     const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
     if (direction) { event.preventDefault(); finishWheel(); move(index + direction); }
   });
@@ -876,7 +976,7 @@ function renderRecordBrowser(albums) {
 
 function render() {
   clearTimeout(searchTimer);
-  cancelRecordFlight?.();
+  cancelAlbumFlight?.();
   $('#grid').classList.remove('records-view', 'square-albums');
   if (!scope.artist) rank = false;
   const s = $('#q').value.trim().toLowerCase(), gen = (t) => t.genre || 'Sem gênero';
@@ -898,7 +998,7 @@ function render() {
       view = src.filter((t) => cnt.has(t.path)).sort((x, y) => cnt.get(y.path) - cnt.get(x.path));
     } else view = a ? a.tracks : scope.pl ? plTracks(scope.pl) : src;
     const rv = a ? revs[rk(a)] || {} : {};
-    const head = a ? `<div class="ah"><div class="cv" id="ahc"></div><div><h2>${esc(a.album || 'Sem álbum')}</h2><p>${esc(a.artist)}${a.year ? ' · ' + a.year : ''} · ${a.tracks.length} faixas${a.dur ? ' · ' + fmtLong(a.dur) : ''}${a.genre ? ' · ' + esc(a.genre) : ''}</p><div class="stars" title="Clique para dar estrelas">${starsHtml(rv.stars || 0)}<button class="ibtn${rv.text ? ' on' : ''}" data-rvt title="Minha review" aria-label="Minha review"><svg><use href="#i-note"/></svg></button><button class="ibtn" data-rv title="Review da web" aria-label="Review da web"><svg><use href="#i-globe"/></svg></button>${rolled ? '<button class="ibtn" data-roll title="Sortear outro álbum" aria-label="Sortear outro álbum"><svg><use href="#i-dice"/></svg></button>' : ''}</div><div class="acts"><button class="playb" data-play title="Tocar álbum" aria-label="Tocar álbum"><svg><use href="#i-play"/></svg></button></div></div></div><div class="rv" id="rvbox"${rvOpen ? '' : ' hidden'}><textarea id="rvt" placeholder="Escreva o que você achou deste álbum…">${esc(rv.text || '')}</textarea><p class="sv"><span id="rvs"></span> <button class="web" data-rvx>Fechar</button></p></div>` : plHead(scope.pl, view);
+    const head = a ? `<div class="ah">${albumArtwork(albumLayout())}<div class="ah-details"><h2 id="album-title" tabindex="-1">${esc(a.album || 'Sem álbum')}</h2><p>${esc(a.artist)}${a.year ? ' · ' + a.year : ''} · ${a.tracks.length} faixas${a.dur ? ' · ' + fmtLong(a.dur) : ''}${a.genre ? ' · ' + esc(a.genre) : ''}</p><div class="stars" title="Clique para dar estrelas">${starsHtml(rv.stars || 0)}<button class="ibtn${rv.text ? ' on' : ''}" data-rvt title="Minha review" aria-label="Minha review"><svg><use href="#i-note"/></svg></button><button class="ibtn" data-rv title="Review da web" aria-label="Review da web"><svg><use href="#i-globe"/></svg></button>${rolled ? '<button class="ibtn" data-roll title="Sortear outro álbum" aria-label="Sortear outro álbum"><svg><use href="#i-dice"/></svg></button>' : ''}</div><div class="acts"><button class="playb" data-play title="Tocar álbum" aria-label="Tocar álbum"><svg><use href="#i-play"/></svg></button></div></div></div><div class="rv" id="rvbox"${rvOpen ? '' : ' hidden'}><textarea id="rvt" placeholder="Escreva o que você achou deste álbum…">${esc(rv.text || '')}</textarea><p class="sv"><span id="rvs"></span> <button class="web" data-rvx>Fechar</button></p></div>` : plHead(scope.pl, view);
     const list = view;
     const makeRow = (i) => {
       const t = list[i];
@@ -909,7 +1009,7 @@ function render() {
       trackWindow.clear();
       $('#list').innerHTML = head + (list.length ? list.map((_, i) => makeRow(i)).join('') : (scope.pl ? '<p class="empty">Playlist vazia. Clique com o botão direito numa música e escolha “Adicionar à playlist”.</p>' : '<p class="empty">Ainda não há reproduções neste mês.</p>'));
     }
-    if (a) bg($('#ahc'), a.tracks[0]); else if (scope.pl && view[0]) bg($('#plc'), view[0]);
+    if (a) setAlbumArt($('#ahc'), a.tracks[0]); else if (scope.pl && view[0]) bg($('#plc'), view[0]);
   } else {
     trackWindow.clear();
     view = src;
@@ -934,7 +1034,7 @@ function render() {
       const title = x.pl ? x.pl.name : lvl === 'artist' ? x.artist || 'Desconhecido' : lvl === 'genre' ? x.genre : x.album || 'Sem álbum';
       const sub = x.pl ? `${x.tracks.length} faixas${x.pl.smart ? ' · inteligente' : ''}` : lvl === 'artist' ? new Set(x.tracks.map((t) => t.album)).size + ' álbuns' : lvl === 'genre' ? x.nAlb + ' álbuns' : mode === 'topAlbums' ? `${x.artist} · ${x.plays}×` : [x.artist, x.year || ''].filter(Boolean).join(' · ');
       const stars = !lvl && revs[rk(x)]?.stars ? `<span class="rt">${'★'.repeat(revs[rk(x)].stars)}</span>` : '';
-      return `<div class="card${lvl === 'artist' && phOn ? ' art' : ''}" data-i="${i}"><div class="cv"></div><b>${esc(title)}</b><i>${esc(sub)}</i>${stars}</div>`;
+      return `<div class="card${lvl === 'artist' && phOn ? ' art' : ''}" data-i="${i}"${!lvl && !x.pl ? ' role="button" tabindex="0"' : ''}><div class="cv"></div><b>${esc(title)}</b><i>${esc(sub)}</i>${stars}</div>`;
     };
     const special = mode === 'playlists' || (scope.artist && mode === 'artists' && (rank || ghostOn));
     const albumGrid = !lvl && mode !== 'playlists';
@@ -959,7 +1059,7 @@ function render() {
 
 function show() {
   const flat = mode === 'tracks' || mode === 'topTracks' || scope.album || scope.pl;
-  if (tab !== 'lib' || !flat) cancelRecordFlight?.();
+  if (tab !== 'lib') cancelAlbumFlight?.();
   $('#grid').hidden = tab !== 'lib' || !!flat;
   $('#list').hidden = tab !== 'lib' || !flat;
   $('#queue').hidden = tab !== 'q';
@@ -975,8 +1075,9 @@ function show() {
   const destination = tab === 'lib' ? JSON.stringify([mode, scope.artist, scope.genre, scope.album?.key, scope.pl?.id]) : tab;
   if (destination !== lastLibraryDestination) {
     if (tab === 'q') renderQueue();
-    if (openingRecord) $('#list .ah > div:nth-child(2)')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
-    else animatePanel($(tab === 'lib' ? flat ? '#list' : '#grid' : tab === 'q' ? '#queue' : '#lyr'));
+    const panel = $(tab === 'lib' ? flat ? '#list' : '#grid' : tab === 'q' ? '#queue' : '#lyr');
+    if (sharedAlbumChange) panel.getAnimations().filter(animation => animation.id === 'cobre-view').forEach(animation => animation.cancel());
+    else animatePanel(panel);
     lastLibraryDestination = destination;
   }
   $('#sort').style.display = flat || mode === 'playlists' || mode === 'topAlbums' || (mode === 'artists' && !scope.artist) || (mode === 'genres' && !scope.genre) ? 'none' : '';
@@ -1310,16 +1411,29 @@ $('#t-lib').onclick = () => { tab = 'lib'; show(); };
 $('#t-q').onclick = () => { tab = 'q'; show(); };
 $('#t-lyr').onclick = () => { tab = 'lyr'; show(); };
 $('#vsel').onchange = (e) => { mode = e.target.value; localStorage.mode = mode; scope = { artist: null, album: null }; render(); };
-$('#bk').onclick = () => { rolled = false; if (scope.album) scope.album = null; else { scope.artist = null; scope.genre = null; scope.pl = null; } render(); };
+$('#bk').onclick = () => {
+  if (scope.album) return closeLibraryAlbum();
+  rolled = false;
+  scope.artist = null; scope.genre = null; scope.pl = null;
+  render();
+};
 $('#grid').onclick = (e) => {
   const c = e.target.closest('.card');
   if (!c) return;
   if (c.dataset.new) return c.dataset.new === 'pl' ? newPlaylistDlg() : newSmart();
   const g = gs[c.dataset.i]; rolled = false;
   if (g.pl) { scope.pl = g.pl; return render(); }
-  if (mode === 'artists' && !scope.artist) scope.artist = g.artist; else if (mode === 'genres' && !scope.genre) scope.genre = g.genre; else scope.album = g;
+  if (mode === 'artists' && !scope.artist) scope.artist = g.artist;
+  else if (mode === 'genres' && !scope.genre) scope.genre = g.genre;
+  else return openLibraryAlbum(g, c);
   render();
 };
+$('#grid').addEventListener('keydown', (event) => {
+  const card = event.target.closest('.card[role="button"]');
+  if (!card || !['Enter', ' '].includes(event.key)) return;
+  event.preventDefault();
+  if (!event.repeat) card.click();
+});
 $('#list').oninput = (e) => {
   if (e.target.id !== 'rvt' || !scope.album) return;
   const k = rk(scope.album), say = (s) => { const el = $('#rvs'); if (el) el.textContent = s; };
@@ -1382,7 +1496,7 @@ api.onFs((v) => {
 });
 addEventListener('keydown', (e) => {
   if (e.key === 'F11') { e.preventDefault(); api.fullscreen(); }
-  else if (e.key === 'Escape') { if (!$('#an').hidden) { $('#an').hidden = true; anAbort = true; } else if (!$('#cfm').hidden) $('#cfm')._done(false); else if (!$('#ctx').hidden) $('#ctx').hidden = true; else if (!$('#big').hidden) $('#big').hidden = true; else if (!$('#pop').hidden) $('#pop').hidden = true; else api.fullscreen(false); }
+  else if (e.key === 'Escape') { if (!$('#an').hidden) { $('#an').hidden = true; anAbort = true; } else if (!$('#cfm').hidden) $('#cfm')._done(false); else if (!$('#ctx').hidden) $('#ctx').hidden = true; else if (!$('#big').hidden) $('#big').hidden = true; else if (!$('#pop').hidden) $('#pop').hidden = true; else if (tab === 'lib' && scope.album && !document.body.matches('.fs,.cin,.np')) closeLibraryAlbum(); else api.fullscreen(false); }
   else if (e.key === 'F12') api.devtools();
 });
 api.onKey((k) => ({ toggle, next: () => next(false), prev }[k]()));
@@ -1627,7 +1741,7 @@ function renderQueue() {
     (recs.length ? '<p class="sec">Para ouvir depois</p><div class="rgrid">' + recs.map((x, i) => `<div class="card" data-ra="${i}"><div class="cv"></div><b>${esc(x.g.album || 'Sem álbum')}</b><i>${esc([x.g.artist, x.g.year || ''].filter(Boolean).join(' · '))}</i><span class="why">${esc(x.why)}</span></div>`).join('') + '</div>' : '');
   el.querySelectorAll('.rgrid .cv').forEach((c, i) => { c._t = recs[i].g.tracks[0]; lazy.observe(c); });
 }
-function openAlbum(g, roll) { rolled = !!roll; scope = { artist: null, genre: null, album: g }; tab = 'lib'; render(); }
+function openAlbum(g, roll) { albumOrigin = null; rolled = !!roll; scope = { artist: null, genre: null, album: g }; tab = 'lib'; render(); }
 function countPlay() {
   const t = cur();
   if (counted || !t || !isFinite(audio.duration)) return;

@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.43.0 — Transições de álbuns
+
+- A capa acompanha a abertura do álbum nas visualizações Redondas, Quadradas e Discos. No carrossel, o vinil desliza para fora da capa e fica parcialmente visível no detalhe.
+- Ao voltar, a capa retorna à biblioteca quando está visível. O Cobre recupera a posição da grade ou a seleção do carrossel e devolve o foco ao álbum.
+- Enter e Espaço abrem o álbum pelo teclado, e Esc volta à biblioteca. As transições respeitam a preferência de movimento reduzido do Windows.
+
 ## 3.42.4 — Controles de letra e fila
 
 - O botão de letra aparece uma única vez e só quando há letra disponível ou quando serve para fechá-la.
