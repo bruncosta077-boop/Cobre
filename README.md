@@ -38,4 +38,4 @@ O instalador e o ZIP são gerados em `release/`.
 
 ## Licença
 
-O código é proprietário e publicado para inspeção. Consulte [LICENSE](LICENSE); componentes de terceiros mantêm seus próprios termos. O histórico de alterações fica em [CHANGELOG.md](CHANGELOG.md).
+O código é proprietário e publicado para inspeção. Consulte [LICENSE](LICENSE), o [inventário de licenças de terceiros](THIRD-PARTY-LICENSES.md) e o [histórico de alterações](CHANGELOG.md).
