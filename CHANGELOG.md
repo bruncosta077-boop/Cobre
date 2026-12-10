@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.44.1 — Busca de letras mais precisa
+
+- A busca automática tenta primeiro a correspondência exata e depois combina título, artista, álbum e duração para escolher a letra mais provável.
+- Se a busca estruturada não trouxer uma correspondência segura, o Cobre tenta uma busca ampla antes de concluir que a letra não foi encontrada.
+- Respostas temporárias do LRCLIB, incluindo limite de acesso, não são gravadas como “sem letra”. Resultados antigos da busca passam a ser refeitos.
+
 ## 3.44.0 — Conexão e continuidade
 
 - O Desktop mantém a leitura da biblioteca e do áudio por até 30 segundos após a última validação se o Server perder a conexão. A validade original da permissão continua valendo.

@@ -66,7 +66,7 @@ jobs:
           retention-days: 30
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/cobre-desktop-v')
+    if: startsWith(github.ref, 'refs/tags/cobre-desktop-v') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publica Cobre Desktop 3.44.1')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -83,7 +83,7 @@ jobs:
       - name: Prepare release notes from changelog
         shell: pwsh
         run: |
-          $version = $env:GITHUB_REF_NAME -replace '^cobre-desktop-v', ''
+          $version = if ($env:GITHUB_REF_NAME -eq 'main') { '3.44.1' } else { $env:GITHUB_REF_NAME -replace '^cobre-desktop-v', '' }
           $text = Get-Content -LiteralPath CHANGELOG.md -Raw
           $pattern = '(?ms)^##\s+' + [regex]::Escape($version) + '[^\r\n]*\r?\n(.*?)(?=^##\s|\z)'
           $match = [regex]::Match($text, $pattern)
@@ -98,7 +98,8 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          name: Cobre Desktop ${{ github.ref_name }}
+          name: Cobre Desktop ${{ github.ref == 'refs/heads/main' && '3.44.1' || github.ref_name }}
+          tag_name: ${{ github.ref == 'refs/heads/main' && 'cobre-desktop-v3.44.1' || github.ref_name }}
           body_path: release-notes.md
           prerelease: false
           files: |

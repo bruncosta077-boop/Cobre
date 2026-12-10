@@ -8,6 +8,7 @@ const mm = require('music-metadata');
 const { Readable } = require('node:stream');
 const parseByteRange = require('./byte-range');
 const { createTrackIds, fileKey, libraryBackup } = require('./track-ids');
+const { createLyricsLookup } = require('./lyrics-search');
 const audioEngine = require('cobre-audio');
 const EXT = new Set(Object.keys(audioEngine.formats).map(ext => '.' + ext));
 protocol.registerSchemesAsPrivileged([{ scheme: 'cobre', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
@@ -458,25 +459,17 @@ ipcMain.handle('scan', async (_e, dir) => {
   return { tracks: tracks.filter(t => !hid.has(t.path)).map(rendererTrack), changed };
 });
 
-function fetchOnline(url, options) {
-  return fetch(url, { ...options, signal: AbortSignal.timeout(12_000) });
+function fetchOnline(url, options = {}) {
+  const { timeoutMs = 12_000, ...requestOptions } = options;
+  return fetch(url, { ...requestOptions, signal: AbortSignal.timeout(timeoutMs) });
 }
 
 const LDIR = () => path.join(app.getPath('userData'), 'lyrics');
-async function fromLrclib(m) {
-  const H = { 'User-Agent': 'Cobre/2.2 (uso pessoal)' };
-  const qs = (o) => new URLSearchParams(o).toString();
-  try {
-    let res = await fetchOnline('https://lrclib.net/api/get?' + qs({ artist_name: m.artist, track_name: m.title, album_name: m.album || '', duration: Math.round(m.dur || 0) }), { headers: H });
-    let j = res.ok ? await res.json() : null;
-    if (!j) {
-      res = await fetchOnline('https://lrclib.net/api/search?' + qs({ artist_name: m.artist, track_name: m.title }), { headers: H });
-      if (!res.ok) return null;
-      j = (await res.json())[0];
-    }
-    return j && !j.instrumental ? (j.syncedLyrics || j.plainLyrics || false) : false;
-  } catch { return null; }
-}
+const lookupLrclib = createLyricsLookup({
+  fetchOnline,
+  userAgent: `CobreDesktop/${app.getVersion()} (https://github.com/bruncosta077-boop/Cobre)`
+});
+const fromLrclib = (meta) => lookupLrclib(meta);
 
 ipcMain.handle('lyrics', async (_e, p, meta, net) => {
   for (const ext of ['.lrc', '.txt']) {
@@ -485,7 +478,7 @@ ipcMain.handle('lyrics', async (_e, p, meta, net) => {
   }
   try { const m = await mm.parseFile(p, { skipCovers: true }); if (m.common.lyrics?.[0]) return m.common.lyrics[0]; } catch {}
   if (!meta || !meta.title || !meta.artist) return '';
-  const f = path.join(LDIR(), crypto.createHash('md5').update(`${meta.artist}|${meta.title}|${meta.album}`).digest('hex') + '.lrc');
+  const f = path.join(LDIR(), crypto.createHash('md5').update(`lrclib-v2|${meta.artist}|${meta.title}|${meta.album}`).digest('hex') + '.lrc');
   try {
     if (fs.existsSync(f)) return fs.readFileSync(f, 'utf8');
     if (!net || fs.existsSync(f + '.none')) return '';
