@@ -963,3 +963,13 @@ body.fs #cw{width:min(100%,calc(100vh - 270px),520px)}
 #cbox .connect-buttons .ibtn[hidden]{display:none}
 #cbox .connect-buttons .ibtn svg{width:15px;height:15px;fill:currentColor}
 #cbox .connect-buttons .connect-play:not(:disabled){background:var(--cu);color:var(--on-accent)}
+/* opções e listas de marcar dentro das janelas: controle à esquerda, texto ao lado */
+#cbox .choices{display:grid;gap:2px;text-align:left;margin-top:6px}
+#cbox .choices label{display:flex;flex-direction:row;align-items:center;gap:12px;min-height:38px;margin:0;font-size:14px;color:var(--tx,#ece6df);cursor:pointer}
+#cbox .choices input{appearance:auto;flex:none;width:17px;height:17px;margin:0;padding:0;accent-color:var(--cu);background:none;border:0;box-shadow:none}
+#cbox .choices input::before,#cbox .choices input::after{content:none}
+#cbox .choices span{min-width:0;flex:1}
+#cbox .choices small{display:block;opacity:.65;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cbox .copies{max-height:46vh;overflow:auto;gap:10px}
+#cbox .copies fieldset{border:1px solid rgba(255,255,255,.09);border-radius:12px;padding:4px 14px 8px;margin:0;min-width:0}
+#cbox .copies legend{padding:0 6px;margin-left:-6px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

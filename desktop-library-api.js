@@ -9,6 +9,31 @@ function foldName(value) {
   return key || text.trim();
 }
 // Lê LRC (inclusive [offset:], tempos por palavra e várias marcas na mesma linha) ou texto simples.
+/** A mesma gravação em mais de um arquivo: título, artista e disco iguais e duração com até 2 s de diferença. O melhor arquivo vem primeiro. */
+function copyGroups(tracks) {
+  const fold = (value) => String(value || '').normalize('NFKD').replace(/\p{Mn}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const quality = (track) => [track.hi ? 1 : 0, track.hi ? track.bits || 0 : 0, track.hi ? track.sr || 0 : 0, parseInt(track.spec, 10) || 0, track.size || 0];
+  const better = (a, b) => { const x = quality(a), y = quality(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return y[i] - x[i]; return a.path.localeCompare(b.path); };
+  const same = new Map();
+  for (const track of tracks) {
+    if (track.phoneTrack || !track.path || !fold(track.title) || !(track.dur > 0)) continue;
+    const key = [track.title, track.artist, track.album, track.disc > 1 ? track.disc : 1, track.no || 0].map(fold).join('|') ;
+    if (!same.has(key)) same.set(key, []);
+    same.get(key).push(track);
+  }
+  const groups = [];
+  for (const list of same.values()) {
+    if (list.length < 2) continue;
+    let group = [];
+    for (const track of [...list].sort((a, b) => a.dur - b.dur)) {
+      if (group.length && track.dur - group[0].dur > 2) { groups.push(group); group = []; }
+      group.push(track);
+    }
+    groups.push(group);
+  }
+  return groups.filter((group) => group.length > 1).map((group) => group.sort(better));
+}
+
 /** Volume integrado em LUFS (ITU-R BS.1770) a partir da energia de cada 100 ms, com os dois cortes de silêncio. */
 function integratedLoudness(energies) {
   const blocks = [];
@@ -151,6 +176,7 @@ if (typeof module === 'undefined' || !module.exports) {
   window.CobreNames = { foldName };
   window.CobreLyrics = { parseLyrics };
   window.CobreLoudness = { integratedLoudness, levelGain };
+  window.CobreCopies = { copyGroups };
   return;
 }
 
@@ -409,7 +435,7 @@ const topGenre = (rows) => {
 };
 
 module.exports = {
-  foldName, parseLyrics, integratedLoudness, levelGain, matchingReleases, matchingReleaseGroup, topGenre,
+  foldName, parseLyrics, copyGroups, integratedLoudness, levelGain, matchingReleases, matchingReleaseGroup, topGenre,
   ...smartPlaylists,
   matchEditions,
   albumEditionId, discNumberFromFolder, publicLibraryTrack, publicLibraryPlaylists, desktopAudioHeaders,
