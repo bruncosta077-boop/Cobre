@@ -114,9 +114,9 @@ async function loadPeaks(t) {
   if (wavePk.has(t.path)) return;
   wavePk.set(t.path, null);
   try {
-    const raw = await api.readFile(t.path);
+    const raw = await audioBytes(t);
     if (!raw) return;
-    const ab = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+    const ab = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(raw);
     const x = ab.getChannelData(0), n = 220, step = Math.max(1, Math.floor(x.length / n)), out = new Float32Array(n);
     for (let i = 0; i < n; i++) { let m = 0; for (let j = i * step; j < (i + 1) * step && j < x.length; j++) { const a = Math.abs(x[j]); if (a > m) m = a; } out[i] = m; }
     const mx = Math.max(...out) || 1;
@@ -139,6 +139,7 @@ function drawDisc() {
   g.strokeStyle = acc(); g.lineCap = 'round'; g.beginPath(); g.arc(S / 2, S / 2, R, -Math.PI / 2, -Math.PI / 2 + prog * Math.PI * 2); g.stroke();
 }
 function drawSeek() {
+  if (unseen()) return;
   if (seekStyle === 'wave') {
     const c = $('#wave'), g = c.getContext('2d'), w = c.clientWidth || 300;
     if (c.width !== w) c.width = w;
@@ -152,16 +153,17 @@ function drawSeek() {
   } else if (seekStyle === 'disc') drawDisc();
 }
 function discLoop(t) {
-  if (seekStyle !== 'disc') { discRun = false; return; }
+  if (seekStyle !== 'disc' || unseen()) { discRun = false; return; }
   const dt = Math.min(0.05, (t - lastD) / 1000 || 0.016); lastD = t;
   if (!audio.paused) discAng = (discAng + dt * 2.2) % (Math.PI * 2);
-  drawDisc(); requestAnimationFrame(discLoop);
+  drawDisc(); nextFrame(discLoop, true);
 }
+document.addEventListener('visibilitychange', () => { drawSeek(); if (seekStyle === 'disc' && !discRun && !unseen()) { discRun = true; requestAnimationFrame(discLoop); } });
 function setSeekStyle(s) {
   seekStyle = s; localStorage.seekst = s;
   $('#seek').hidden = s !== 'line'; $('#wave').hidden = s !== 'wave'; $('#cdc').hidden = s !== 'disc';
   if (s === 'wave' && cur()) loadPeaks(cur());
-  if (s === 'disc' && !discRun) { discRun = true; requestAnimationFrame(discLoop); }
+  if (s === 'disc' && !discRun && !unseen()) { discRun = true; requestAnimationFrame(discLoop); }
   drawSeek();
 }
 FXH('seek', () => {
@@ -235,11 +237,11 @@ FXH('tube', () => {
   VZ.push('tubes'); VN.tubes = 'Válvulas';
   cv.addEventListener('click', () => { if (vz === 'tubes') setTube(!TB.on); });
   vizLoop = function (t) {
-    if (vz === 'cover' || document.hidden) { vizRun = false; return; }
+    if (vz === 'cover' || unseen()) { vizRun = false; return; }
     const dt = Math.min(0.05, (t - lastT) / 1000 || 0.016); lastT = t;
     const fn = { vinyl: drawVinyl, vu: drawVU, vu2: drawVU2, spectrum: drawSpec, tubes: drawTubes }[vz];
     if (fn) fn(dt);
-    requestAnimationFrame(vizLoop);
+    nextFrame(vizLoop, vz === 'vinyl');
   };
 });
 
@@ -829,7 +831,7 @@ let lastIndicatorCheck = 0;
 let pendingUpdateNotice = null, updateNoticeTimer;
 function presentUpdateNotice() {
   clearTimeout(updateNoticeTimer);
-  if (!pendingUpdateNotice || document.hidden) return;
+  if (!pendingUpdateNotice || unseen()) return;
   if (localStorage.cobreUpdateNoticeVersion === pendingUpdateNotice.data.version) {
     pendingUpdateNotice = null;
     return;
@@ -843,7 +845,7 @@ function presentUpdateNotice() {
   void updateDlg(check);
 }
 async function checkUpdateIndicator() {
-  if (updateDialogOpen || updateBusy || document.hidden || Date.now() - lastIndicatorCheck < 10 * 60_000) return;
+  if (updateDialogOpen || updateBusy || unseen() || Date.now() - lastIndicatorCheck < 10 * 60_000) return;
   lastIndicatorCheck = Date.now();
   const check = await api.ipc.invoke('cobreUpdateCheck').catch(() => null);
   showUpdateIndicator(check);
@@ -1480,12 +1482,15 @@ function setVu2(on) {
 }
 FXH('vu2', () => { setVu2(localStorage.vu2 === '1'); $('#t-q').textContent = 'Fila'; });
 
+// A fila monta 60 faixas e cresce conforme a rolagem, até 300.
+let queueShown = 60;
 renderQueue = function () {
   const t = cur(), el = $('#queue');
+  if (el.scrollTop < 600) queueShown = 60;
   if (!t) { el.innerHTML = '<p class="empty">A fila está vazia. Toque uma música na biblioteca.</p>'; return; }
   const al = albumOfTrack(t);
   const info = [t.album, al && al.year, al && al.genre, al && al.tracks.length + ' faixas', al && al.dur ? fmtLong(al.dur) : ''].filter(Boolean).join(' · ');
-  const rest = q.slice(pos + 1, pos + 301);
+  const rest = q.slice(pos + 1, pos + 1 + queueShown);
   recs = recommend(t);
   el.innerHTML = `<div class="qh"><div class="qh-info"><b>Fila</b><span class="mu">${q.length - pos - 1} faixas a seguir</span></div><div class="qh-actions"><button class="lnk queue-save" data-qsave>Salvar fila completa como playlist</button><button class="lnk queue-clear" data-qclear>Limpar próximas</button></div></div>` +
     '<p class="sec">Tocando agora</p>' + row(t, `data-p="${pos}"`, '▸', true) + `<p class="mu np-info">${esc(info)}</p>` +
@@ -1496,6 +1501,12 @@ renderQueue = function () {
 };
 FXH('queue', () => {
   const Q = $('#queue');
+  Q.addEventListener('scroll', () => {
+    const last = Q.querySelector(`.row[data-p="${pos + queueShown}"]`);
+    if (queueShown >= 300 || !last || last.getBoundingClientRect().top > Q.getBoundingClientRect().bottom + 800) return;
+    const top = Q.scrollTop;
+    queueShown += 60; renderQueue(); Q.scrollTop = top;
+  }, { passive: true });
   Q.addEventListener('click', (e) => {
     if (e.target.closest('[data-qrm]')) { e.stopPropagation(); q.splice(+e.target.closest('.row').dataset.p, 1); mark(); }
     else if (e.target.closest('[data-qclear]')) { e.stopPropagation(); q.splice(pos + 1); mark(); toast('Fila limpa'); }

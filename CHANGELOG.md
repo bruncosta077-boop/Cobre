@@ -16,6 +16,13 @@
 - **Preferências → Manutenção → Completar ano e gênero** procura no MusicBrainz só o que falta. Os arquivos não mudam e dá para desfazer.
 - A capa automática só é aceita quando o álbum e o artista conferem, e vem com até 1200 px. Capas já salvas não mudam sozinhas; troque uma errada pelo menu do álbum.
 
+**Desempenho e memória**
+
+- As capas da grade são abertas em miniatura, não no tamanho original. Em um teste com 600 álbuns, percorrer a biblioteca inteira passou de 966 MB para 423 MB de memória. A tela cheia continua usando a capa original.
+- Minimizado ou na bandeja, o Cobre só toca: visualizadores, disco e animações param e as capas são liberadas. No mesmo teste, de 805 MB para 323 MB.
+- A fila abre com 60 faixas e carrega o resto conforme a rolagem. Com ela aberta, o uso do processador caiu de 24% para 9%.
+- Com a música pausada, os visualizadores quase não usam o processador. A forma de onda e a análise de áudio leem o arquivo sem cópias extras.
+
 **Playlists e correções**
 
 - Exporte qualquer playlist em **Exportar M3U**, na página dela ou no menu do botão direito. Os caminhos são relativos quando possível, então a playlist continua valendo se a pasta inteira mudar de lugar. Faixas do celular não entram no arquivo.

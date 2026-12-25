@@ -415,7 +415,8 @@ body:has(#play[aria-label="Pausar"]) #play{box-shadow:0 4px 12px #0005,inset 0 0
 .row.cur .n{font-size:0;color:var(--ok);display:grid;place-items:center}
 .row.cur .n::before{content:"";width:16px;height:12px;
   background:linear-gradient(currentColor 0 0) 0 100%/2px 45% no-repeat,linear-gradient(currentColor 0 0) 3.5px 100%/2px 80% no-repeat,linear-gradient(currentColor 0 0) 7px 100%/2px 100% no-repeat,linear-gradient(currentColor 0 0) 10.5px 100%/2px 65% no-repeat,linear-gradient(currentColor 0 0) 14px 100%/2px 35% no-repeat}
-body:has(#play[aria-label="Pausar"]) .row.cur .n::before{animation:bars 1.1s var(--ease-warm) infinite alternate}
+body:has(#play[aria-label="Pausar"]) .row.cur .n::before{animation:bars 1.1s steps(3) infinite alternate} /* ~8 quadros por segundo */
+body.unseen .row.cur .n::before{animation:none!important}
 @keyframes bars{
   0%{background-size:2px 45%,2px 80%,2px 100%,2px 65%,2px 35%}
   33%{background-size:2px 90%,2px 40%,2px 70%,2px 100%,2px 55%}

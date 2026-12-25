@@ -169,6 +169,46 @@ const mediaUrl = (file) => {
   if (!id) { id = crypto.randomUUID(); mediaIdByPath.set(absolute, id); mediaById.set(id, absolute); }
   return `cobre://app/media/${id}`;
 };
+// Miniaturas: a grade mostra capas de 160 px, e abrir a original (1000 px ou mais) custa de 4 a 6 MB por capa na tela.
+const COVER_SIZES = [192, 384, 768];
+const IMAGE_FILE = /\.(?:jpe?g|png)$/i;
+const thumbDir = () => path.join(app.getPath('userData'), 'covers', 'mini');
+let thumbChain = Promise.resolve();
+async function coverThumb(file, size) {
+  if (!COVER_SIZES.includes(size) || !IMAGE_FILE.test(file)) return null;
+  const { mtimeMs, size: bytes } = await fs.promises.stat(file);
+  const target = path.join(thumbDir(), crypto.createHash('md5').update([file, mtimeMs, bytes, size].join('|')).digest('hex') + '.jpg');
+  const saved = await fs.promises.readFile(target).catch(() => null);
+  if (saved?.length) return saved;
+  const job = thumbChain.then(async () => {
+    const image = nativeImage.createFromPath(file);
+    if (image.isEmpty()) return null;
+    const { width, height } = image.getSize();
+    if (Math.min(width, height) <= size * 1.2) return null; // a original já é pequena
+    const small = image.resize({ ...(width <= height ? { width: size } : { height: size }), quality: 'good' }).toJPEG(88);
+    await fs.promises.mkdir(thumbDir(), { recursive: true });
+    const temporary = target + '.' + crypto.randomUUID();
+    await fs.promises.writeFile(temporary, small).then(() => fs.promises.rename(temporary, target)).catch(() => fs.promises.rm(temporary, { force: true }));
+    return small;
+  });
+  thumbChain = job.catch(() => {}).then(() => new Promise(setImmediate)); // uma por vez, sem travar a janela
+  return job;
+}
+/** Miniaturas de capas antigas ou trocadas não são mais lidas; sobram as 4.000 mais recentes. */
+async function trimThumbs() {
+  const files = await fs.promises.readdir(thumbDir()).catch(() => []);
+  if (files.length <= 4_000) return;
+  const rows = await Promise.all(files.map(async (name) => ({ name, time: (await fs.promises.stat(path.join(thumbDir(), name)).catch(() => null))?.mtimeMs || 0 })));
+  for (const { name } of rows.sort((a, b) => b.time - a.time).slice(4_000)) await fs.promises.rm(path.join(thumbDir(), name), { force: true }).catch(() => {});
+}
+app.whenReady().then(() => setTimeout(() => void trimThumbs().catch(() => {}), 60_000).unref?.());
+// Ler as tags com a capa embutida carrega o cabeçalho inteiro na memória: no máximo três arquivos por vez.
+const coverSlots = { busy: 0, waiting: [] };
+async function withCoverSlot(work) {
+  if (coverSlots.busy >= 3) await new Promise((resolve) => coverSlots.waiting.push(resolve)); else coverSlots.busy++;
+  try { return await work(); }
+  finally { const next = coverSlots.waiting.shift(); if (next) next(); else coverSlots.busy--; }
+}
 function resolveMediaUrl(value) {
   try { const url = new URL(value); if (url.protocol !== 'cobre:' || url.hostname !== 'app') return null; return mediaById.get(url.pathname.split('/')[2]) || null; } catch { return null; }
 }
@@ -233,6 +273,8 @@ function installAppProtocol() {
           );
           return new Response(body, { status: range.partial ? 206 : 200, headers });
         }
+        const small = url.searchParams.has('s') ? await coverThumb(file, Number(url.searchParams.get('s'))).catch(() => null) : null;
+        if (small) return new Response(small, { headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(small.length) } });
         return net.fetch(pathToFileURL(file).href, { headers: request.headers, signal: request.signal });
       }
       const relative = decodeURIComponent(url.pathname.replace(/^\//, '') || 'index.html');
@@ -627,10 +669,11 @@ async function readEmbeddedArtwork(file, edition) {
   return null;
 }
 
+const jpegUrl = (image) => 'data:image/jpeg;base64,' + image.toJPEG(86).toString('base64');
 ipcMain.handle('albumCover', async (_e, p, artist, album, net) => {
   try {
     const shared = await getSharedCover(sharedEditionByPath.get(p));
-    if (shared) return shared.toDataURL();
+    if (shared) return jpegUrl(shared);
     const cu = customOf(ckey(p, artist, album));
     if (cu) return mediaUrl(cu) + '?v=' + Math.round(fs.statSync(cu).mtimeMs);
     const fa = folderArt(path.dirname(p));
@@ -640,9 +683,9 @@ ipcMain.handle('albumCover', async (_e, p, artist, album, net) => {
     const f = path.join(CDIR(), h + '.jpg');
     const ok = () => mediaUrl(f);
     if (fs.existsSync(f)) return ok();
-    const picture = await readEmbeddedArtwork(p, sharedEditionByPath.get(p));
+    const picture = await withCoverSlot(() => readEmbeddedArtwork(p, sharedEditionByPath.get(p)));
     if (picture?.file === p) { fs.writeFileSync(f, Buffer.from(picture.data)); return ok(); }
-    if (picture) return picture.image.resize({ width: Math.min(640, picture.image.getSize().width) }).toDataURL();
+    if (picture) return jpegUrl(picture.image.resize({ width: Math.min(640, picture.image.getSize().width) }));
     if (net && album && artist && !fresh(f + '.none', COVER_NONE_DAYS)) {
       const r = await queued(() => fromNet(artist, album, f));
       if (r) return ok();
@@ -909,6 +952,10 @@ app.whenReady().then(() => {
       ]));
       tray.on('click', () => { if (win.isVisible()) win.hide(); else { win.show(); win.focus(); } });
     } catch {}
+    // Com backgroundThrottling desligado (o áudio precisa), a página acha que está sempre visível. O Cobre avisa.
+    const tellVisibility = () => { if (!win.isDestroyed()) win.webContents.send('windowSeen', win.isVisible() && !win.isMinimized()); };
+    for (const name of ['show', 'hide', 'minimize', 'restore']) win.on(name, tellVisibility);
+    win.webContents.on('did-finish-load', tellVisibility);
     win.on('close', (e) => { if (!quitting && bgOn) { e.preventDefault(); win.hide(); } });
     win.loadURL('cobre://app/index.html');
     win.on('enter-full-screen', () => win.webContents.send('fs', true));

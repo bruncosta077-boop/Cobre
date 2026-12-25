@@ -1,5 +1,19 @@
 const $ = (s) => document.querySelector(s);
-setInterval(() => { try { api.preferencesSave(Object.entries(localStorage)); } catch {} }, 5000);
+// Janela minimizada ou na bandeja: nada precisa ser desenhado, só o áudio continua.
+let windowSeen = true;
+const unseen = () => !windowSeen || document.hidden;
+api.ipc.on('windowSeen', (seen) => {
+  if (windowSeen === !!seen) return;
+  windowSeen = !!seen; document.body.classList.toggle('unseen', !windowSeen);
+  document.dispatchEvent(new Event('visibilitychange'));
+});
+let savedPreferences = '';
+setInterval(() => {
+  try {
+    const items = Object.entries(localStorage), state = JSON.stringify(items);
+    if (state !== savedPreferences) { savedPreferences = state; api.preferencesSave(items); }
+  } catch {}
+}, 5000);
 const FREQ = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 const BL = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
 const TILT = [1, 0.85, 0.7, 0.4, 0.15, 0, -0.15, -0.4, -0.7, -1];
@@ -365,7 +379,15 @@ const getCover = (t) => {
   if (covs.size > 160) covs.delete(covs.keys().next().value);
   return cover;
 };
-const bg = (el, t) => getCover(t).then((u) => { if (u && el?.isConnected) { el.style.backgroundImage = `url("${u}")`; el.textContent = ''; } });
+// Pede a capa no tamanho em que ela aparece; a original fica para a tela cheia.
+const sizedCover = (u, el) => {
+  if (!u?.startsWith('cobre://app/media/')) return u;
+  const pixels = (el?.clientWidth || 200) * Math.min(2, devicePixelRatio || 1);
+  const size = [192, 384, 768].find((s) => s >= pixels * 0.95);
+  return size ? u + (u.includes('?') ? '&' : '?') + 's=' + size : u;
+};
+const fullCover = (value) => value.replace(/[?&]s=\d+/, '');
+const bg = (el, t) => getCover(t).then((u) => { if (u && el?.isConnected) { el.style.backgroundImage = `url("${sizedCover(u, el)}")`; el.textContent = ''; } });
 const lazy = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { lazy.unobserve(e.target); if (e.target._a) bgPhoto(e.target); else bg(e.target, e.target._t); } }), { rootMargin: '300px' });
 const review = (t) => api.open('https://www.google.com/search?q=' + encodeURIComponent(`${t.artist} ${t.album} album review`));
 
@@ -1633,7 +1655,7 @@ function gearHtml() {
     '<p class="settings-section">Manutenção</p><div class="pr"><button class="lnk" data-act="rescan">Reanalisar biblioteca</button><button class="lnk" data-act="unhide">Restaurar removidos</button><button class="lnk" data-act="health">Saúde do Cobre</button><button class="lnk" data-act="covers">Verificar capas</button><button class="lnk" data-act="metadata">Completar ano e gênero</button><button class="lnk" data-act="updates">Atualizar Cobre…</button><button class="lnk" data-act="about">Sobre e licença</button><button class="lnk" data-act="dev">Diagnóstico</button></div>' +
     '<p class="mu">Versão ' + VERSION + ' · © 2026 Bruno C S Moraes</p>';
 }
-const zoom = (el) => { if (!el.style.backgroundImage) return; $('#big').style.backgroundImage = el.style.backgroundImage; $('#big').hidden = false; };
+const zoom = (el) => { if (!el.style.backgroundImage) return; $('#big').style.backgroundImage = fullCover(el.style.backgroundImage); $('#big').hidden = false; };
 $('#outb').onclick = (e) => openPop(e.currentTarget, outHtml());
 $('#gear').onclick = (e) => openPop(e.currentTarget, gearHtml());
 $('#fxb').onclick = (e) => openPop(e.currentTarget, fxHtml(), 'wide');
@@ -1787,7 +1809,7 @@ function countPlay() {
 function bgPhoto(el) {
   const a = el._a;
   if (!phs.has(a)) phs.set(a, api.artistPhoto(a, net).catch(() => null));
-  phs.get(a).then((u) => { if (u) { el.style.backgroundImage = `url("${u}")`; el.textContent = ''; } else bg(el, el._t); });
+  phs.get(a).then((u) => { if (u) { el.style.backgroundImage = `url("${sizedCover(u, el)}")`; el.textContent = ''; } else bg(el, el._t); });
 }
 $('#sort').value = sortKey;
 $('#sort').onchange = (e) => { sortKey = e.target.value; localStorage.sort = sortKey; render(); };
@@ -1959,6 +1981,12 @@ function pal() {
   }
   return L;
 }
+/** Arquivo inteiro para análise, sem as cópias extras que a passagem entre processos fazia. */
+async function audioBytes(t) {
+  const response = await fetch(t.url);
+  if (!response.ok || Number(response.headers.get('content-length')) > 300e6) { void response.body?.cancel(); return null; }
+  return response.arrayBuffer();
+}
 async function analyze(t) {
   const c = $('#anc'), g = c.getContext('2d'), say = (s) => { $('#anr').innerHTML = s; };
   $('#an').hidden = false; anAbort = false;
@@ -1966,10 +1994,9 @@ async function analyze(t) {
   g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
   say('Lendo e decodificando o arquivo… (arquivos Hi-Res grandes podem demorar)');
   try {
-    const raw = await api.readFile(t.path);
+    const buf = await audioBytes(t);
     if (anAbort) return;
-    if (!raw) { say('Não consegui ler o arquivo (ou ele tem mais de 300 MB).'); return; }
-    const buf = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+    if (!buf) { say('Não consegui ler o arquivo (ou ele tem mais de 300 MB).'); return; }
     const sr = t.sr || 44100, ab = await new OfflineAudioContext(1, 1, sr).decodeAudioData(buf);
     if (anAbort) return;
     const x = ab.getChannelData(0), len = x.length, N = 2048, M = { l: 62, r: 76, t: 10, b: 30 };
@@ -2507,17 +2534,24 @@ function drawVU2() {
   });
 }
 
+// Parado, o visual não muda: duas atualizações por segundo bastam. O vinil gira igual a 30 quadros por segundo.
+let quietSince = 0;
+function nextFrame(loop, slow = false) {
+  if (!audio.paused) quietSince = 0; else if (!quietSince) quietSince = performance.now();
+  const resting = quietSince && performance.now() - quietSince > 2000;
+  if (resting || slow) setTimeout(() => requestAnimationFrame(loop), resting ? 500 : 24); else requestAnimationFrame(loop);
+}
 function vizLoop(t) {
-  if (vz === 'cover' || document.hidden) { vizRun = false; return; }
+  if (vz === 'cover' || unseen()) { vizRun = false; return; }
   const dt = Math.min(0.05, (t - lastT) / 1000 || 0.016); lastT = t;
   ({ vinyl: drawVinyl, vu: drawVU, vu2: drawVU2, spectrum: drawSpec })[vz](dt);
-  requestAnimationFrame(vizLoop);
+  nextFrame(vizLoop, vz === 'vinyl');
 }
 function setViz(m) {
   vz = m; localStorage.viz = m; applyCrackle();
   $('#cover').hidden = m !== 'cover'; cv.hidden = m === 'cover'; $('#vnb').hidden = m !== 'vinyl';
   $('#vzb').title = 'Visual: ' + VN[m] + ' (clique para trocar)';
-  if (!vizRun && m !== 'cover' && !document.hidden) { vizRun = true; requestAnimationFrame(vizLoop); }
+  if (!vizRun && m !== 'cover' && !unseen()) { vizRun = true; requestAnimationFrame(vizLoop); }
 }
 $('#vzb').onclick = () => setViz(VZ[(VZ.indexOf(vz) + 1) % VZ.length]);
 document.addEventListener('visibilitychange', () => setViz(vz));
