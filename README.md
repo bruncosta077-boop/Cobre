@@ -4,7 +4,7 @@
 
   <h1>Cobre Desktop</h1>
   <p>Reprodutor de música local para Windows</p>
-  <p><strong>Versão atual: 3.45.0</strong></p>
+  <p><strong>Versão do código: 3.45.0</strong></p>
 </div>
 
 Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilucas00](https://github.com/dilucas00).
@@ -12,15 +12,25 @@ Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilu
 ## Downloads
 
 - [Release mais recente](https://github.com/bruncosta077-boop/Cobre/releases/latest): instalador, ZIP portátil, atualizações e checksums.
-- [Histórico de versões](CHANGELOG.md)
+- [Histórico de versões](CHANGELOG.md) · [Roadmap](ROADMAP.md)
 
 ## Sobre o projeto
 
-O Cobre organiza e reproduz uma biblioteca de música local. Letras podem ser consultadas no LRCLIB; a busca seleciona resultados por título, artista, álbum e duração e evita tratar falhas temporárias como ausência definitiva de letra.
+O Cobre organiza e reproduz uma biblioteca de música local. A letra vem do arquivo .lrc ou .txt, das tags ou do [LRCLIB](https://lrclib.net), com preferência para a sincronizada; dá para trocar a letra e ajustar o tempo. Ano, gênero e capa que faltarem podem ser completados pelo MusicBrainz e pelo Cover Art Archive, sem alterar os arquivos.
 
 Playlists podem ser exportadas e importadas em M3U8, na tela **Playlists**.
 
 O Desktop também pode compartilhar a biblioteca e o áudio diretamente com Mobile e TV após autorização. O Server coordena conta e permissões; não armazena nem retransmite os arquivos de áudio.
+
+## O que mudou na 3.45.0
+
+- **Memória:** cerca de metade do uso ao percorrer a biblioteca e menos ainda com o Cobre na bandeja. As medidas estão no [roadmap](ROADMAP.md).
+- **Letras:** o Cobre compara o arquivo, as tags e o LRCLIB e prefere a sincronizada. Dá para escolher outra e ajustar o tempo.
+- **Metadados:** ano, gênero e capa que faltam vêm do MusicBrainz, do Cover Art Archive e do Deezer, só quando o álbum confere.
+- **Playlists:** importação e exportação em M3U8.
+- **Segurança dos dados:** playlists, notas e histórico resistem a um desligamento no meio da gravação.
+
+A lista completa está no [histórico de versões](CHANGELOG.md).
 
 ## Ecossistema Cobre
 

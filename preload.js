@@ -51,3 +51,9 @@ contextBridge.exposeInMainWorld('api', {
   onFs: (cb) => ipcRenderer.on('fs', (_e, v) => cb(v)),
   onKey: (cb) => ipcRenderer.on('key', (_e, k) => cb(k))
 });
+// Fora de vista, o Chromium pode soltar as capas já decodificadas; elas voltam das miniaturas em disco.
+let release;
+ipcRenderer.on('windowSeen', (_event, seen) => {
+  clearTimeout(release);
+  if (!seen) release = setTimeout(() => webFrame.clearCache(), 5000);
+});

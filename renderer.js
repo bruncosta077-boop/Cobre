@@ -1,5 +1,19 @@
 const $ = (s) => document.querySelector(s);
-setInterval(() => { try { api.preferencesSave(Object.entries(localStorage)); } catch {} }, 5000);
+// Janela minimizada ou na bandeja: nada precisa ser desenhado, só o áudio continua.
+let windowSeen = true;
+const unseen = () => !windowSeen || document.hidden;
+api.ipc.on('windowSeen', (seen) => {
+  if (windowSeen === !!seen) return;
+  windowSeen = !!seen; document.body.classList.toggle('unseen', !windowSeen);
+  document.dispatchEvent(new Event('visibilitychange'));
+});
+let savedPreferences = '';
+setInterval(() => {
+  try {
+    const items = Object.entries(localStorage), state = JSON.stringify(items);
+    if (state !== savedPreferences) { savedPreferences = state; api.preferencesSave(items); }
+  } catch {}
+}, 5000);
 const FREQ = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 const BL = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
 const TILT = [1, 0.85, 0.7, 0.4, 0.15, 0, -0.15, -0.4, -0.7, -1];
@@ -365,7 +379,15 @@ const getCover = (t) => {
   if (covs.size > 160) covs.delete(covs.keys().next().value);
   return cover;
 };
-const bg = (el, t) => getCover(t).then((u) => { if (u && el?.isConnected) { el.style.backgroundImage = `url("${u}")`; el.textContent = ''; } });
+// Pede a capa no tamanho em que ela aparece; a original fica para a tela cheia.
+const sizedCover = (u, el) => {
+  if (!u?.startsWith('cobre://app/media/')) return u;
+  const pixels = (el?.clientWidth || 200) * Math.min(2, devicePixelRatio || 1);
+  const size = [192, 384, 768].find((s) => s >= pixels * 0.95);
+  return size ? u + (u.includes('?') ? '&' : '?') + 's=' + size : u;
+};
+const fullCover = (value) => value.replace(/[?&]s=\d+/, '');
+const bg = (el, t) => getCover(t).then((u) => { if (u && el?.isConnected) { el.style.backgroundImage = `url("${sizedCover(u, el)}")`; el.textContent = ''; } });
 const lazy = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { lazy.unobserve(e.target); if (e.target._a) bgPhoto(e.target); else bg(e.target, e.target._t); } }), { rootMargin: '300px' });
 const review = (t) => api.open('https://www.google.com/search?q=' + encodeURIComponent(`${t.artist} ${t.album} album review`));
 
@@ -1219,6 +1241,37 @@ function toggle() {
   if (audio.paused) requestPlay(audio); else audio.pause();
 }
 
+const lyricsMetaOf = (t) => ({ title: t.title, artist: t.artist, album: t.album, dur: t.dur });
+let lyrOffset = 0;
+const lyrOffsets = () => { try { return JSON.parse(localStorage.lyrOffsets || '{}') || {}; } catch { return {}; } };
+function showLyrOffset() { const b = $('#lyoff'); if (b) b.textContent = lyrOffset ? (lyrOffset > 0 ? '+' : '−') + Math.abs(lyrOffset).toLocaleString('pt-BR') + ' s' : ''; }
+function shiftLyrics(by) {
+  const t = cur(); if (!t || !synced) return;
+  lyrOffset = Math.max(-30, Math.min(30, Math.round((lyrOffset + by) * 10) / 10));
+  const all = lyrOffsets(); delete all[t.path];
+  if (lyrOffset) all[t.path] = lyrOffset;
+  localStorage.lyrOffsets = JSON.stringify(Object.fromEntries(Object.entries(all).slice(-1000)));
+  li = -1; showLyrOffset(); syncLyrics();
+}
+async function pickLyrics(t) {
+  if (!t) return;
+  const ask = await dlg({ title: 'Procurar letra', input: `${t.title} ${t.artist}`.trim(), ph: 'Música e artista', buttons: [{ label: 'Cancelar', v: false }, { label: 'Usar a automática', v: 'auto' }, { label: 'Procurar', v: true }] });
+  if (!ask.v) return;
+  const apply = async (text, message) => {
+    if (!await api.ipc.invoke('lyrics:pick', lyricsMetaOf(t), text).catch(() => false)) return toast('Não foi possível salvar a letra');
+    toast(message); if (cur() === t) loadLyrics(t);
+  };
+  if (ask.v === 'auto') return apply(null, 'Busca automática restaurada');
+  toast('Procurando…', true);
+  const rows = ask.text.trim() ? await api.ipc.invoke('lyrics:search', ask.text.trim(), lyricsMetaOf(t)).catch(() => null) : [];
+  $('#toast').hidden = true;
+  if (!rows) return toast('O LRCLIB não respondeu. Tente de novo em instantes.');
+  if (!rows.length) return toast('Nenhuma letra encontrada');
+  const preview = (row) => CobreLyrics.parseLyrics(row.text).lines.map((l) => l.x).filter(Boolean).slice(0, 2).join(' / ');
+  const html = `<div class="ly-list">${rows.map((row, i) => `<label><input type="radio" name="lypk" value="${i}"${i ? '' : ' checked'}><span><b>${esc(row.title)}</b> · ${esc(row.artist)}<br><i>${esc([row.album, row.dur ? fmt(row.dur) : '', row.synced ? row.fits ? 'sincronizada' : 'sincronizada, mas de outra duração' : 'sem tempo'].filter(Boolean).join(' · '))}</i><br><i>${esc(preview(row))}</i></span></label>`).join('')}</div>`;
+  const pick = await dlg({ title: 'Escolha a letra', html, read: () => document.querySelector('[name=lypk]:checked')?.value, buttons: [{ label: 'Cancelar', v: false }, { label: 'Usar esta', v: true }] });
+  if (pick.v && rows[pick.data]) await apply(rows[pick.data].text, 'Letra trocada');
+}
 async function loadLyrics(t) {
   const request = ++lyricsRequest;
   lines = []; synced = false; li = -1;
@@ -1227,37 +1280,32 @@ async function loadLyrics(t) {
     panel.className = "plain";
     panel.textContent = "Buscando letra…";
   }
-  const text = t.phoneTrack ? '' : await api.lyrics(t.path, { title: t.title, artist: t.artist, album: t.album, dur: t.dur }, netL).catch(() => '');
+  const found = await api.lyrics(t.phoneTrack ? '' : t.path, lyricsMetaOf(t), netL).catch(() => null);
   if (request !== lyricsRequest || cur() !== t) return;
-  lines = []; li = -1;
-  const plain = [];
-  for (const raw of text.split(/\r?\n/)) {
-    const ts = [...raw.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)];
-    const x = raw.replace(/\[[^\]]*\]/g, '').trim();
-    if (ts.length) ts.forEach((m) => lines.push({ t: +m[1] * 60 + parseFloat(m[2].replace(':', '.')), x }));
-    else if (!/^\[[a-z]+:/i.test(raw)) plain.push({ t: null, x: raw.trim() });
-  }
-  synced = lines.length >= 2;
-  if (synced) lines.sort((a, b) => a.t - b.t); else lines = plain;
+  li = -1;
+  ({ lines, synced } = CobreLyrics.parseLyrics(found?.text || ''));
+  lyrOffset = Number(lyrOffsets()[t.path]) || 0;
   const el = $('#lyr');
   el.className = synced ? '' : 'plain';
   hasLyrics = lines.some((l) => l.x);
-  el.innerHTML = hasLyrics
-    ? lines.map((l, i) => `<p class="ln" data-i="${i}">${esc(l.x) || '♪'}</p>`).join('')
-    : t.phoneTrack ? '<p class="empty">Letra indisponível para esta faixa do celular.</p>' :
-      '<p class="empty">Sem letra para esta música. Coloque um arquivo .lrc (com tempo) ou .txt com o mesmo nome ao lado do arquivo de áudio, ou grave a letra nas tags do arquivo.</p>';
+  const body = lines.map((l, i) => `<p class="ln" data-i="${i}">${esc(l.x) || '♪'}</p>`).join('');
+  el.innerHTML = `<div class="ly-bar"><span class="mu">${hasLyrics ? esc(found.source) + (synced ? ' · sincronizada' : ' · sem tempo') : ''}</span>` +
+    (hasLyrics && synced ? '<span class="ly-shift"><button class="lnk" data-lyshift="-0.5" title="Adiantar a letra">−0,5 s</button><b id="lyoff"></b><button class="lnk" data-lyshift="0.5" title="Atrasar a letra">+0,5 s</button></span>' : '') +
+    `<button class="lnk" data-lypick>${hasLyrics ? 'Letra errada?' : 'Procurar letra…'}</button></div>` + (hasLyrics ? body :
+    '<p class="empty">Não encontrei a letra desta música. Procure pelo botão acima, coloque um arquivo .lrc (com tempo) ou .txt com o mesmo nome ao lado do áudio, ou grave a letra nas tags do arquivo.</p>');
+  showLyrOffset();
   el.scrollTop = 0;
-  const cl = $('#clyr'); cl.innerHTML = hasLyrics ? el.innerHTML : ''; cl.className = el.className; cl.scrollTop = 0;
+  const cl = $('#clyr'); cl.innerHTML = hasLyrics ? body : ''; cl.className = el.className; cl.scrollTop = 0;
   applyCly();
 }
 
 function syncLyrics() {
   if (!synced) return;
   let k = -1;
-  for (let i = 0; i < lines.length && lines[i].t <= audio.currentTime + 0.2; i++) k = i;
+  for (let i = 0; i < lines.length && lines[i].t + lyrOffset <= audio.currentTime + 0.2; i++) k = i;
   if (k === li) return;
   li = k;
-  const ps = $('#lyr').children;
+  const ps = $('#lyr').querySelectorAll('.ln');
   $('#lyr').querySelector('.on')?.classList.remove('on');
   const cp = $('#clyr').children;
   $('#clyr').querySelector('.on')?.classList.remove('on');
@@ -1474,7 +1522,12 @@ $('#spec').onclick = (e) => {
   if (e.target.closest('[data-signal]')) openSignalPath();
   else if (e.target.closest('[data-an]') && cur()) analyze(cur());
 };
-$('#lyr').onclick = (e) => { const p = e.target.closest('.ln'); if (p && synced) audio.currentTime = lines[p.dataset.i].t; };
+$('#lyr').onclick = (e) => {
+  const shift = e.target.closest('[data-lyshift]');
+  if (shift) return shiftLyrics(+shift.dataset.lyshift);
+  if (e.target.closest('[data-lypick]')) return pickLyrics(cur());
+  const p = e.target.closest('.ln'); if (p && synced) audio.currentTime = Math.max(0, lines[p.dataset.i].t + lyrOffset);
+};
 $('#play').onclick = toggle;
 $('#next').onclick = () => next(false);
 $('#prev').onclick = prev;
@@ -1599,10 +1652,10 @@ function gearHtml() {
     '<p class="settings-section">Backup das configurações</p><div class="pr"><button class="lnk" data-act="libraryBackupExport">Salvar biblioteca…</button><button class="lnk" data-act="libraryBackupRestore">Restaurar biblioteca…</button><button class="lnk" data-act="libraryMove">Localizar nova pasta…</button></div>' +
     '<p class="mu">Guarde as playlists, capas personalizadas, histórico e correções. Ao mudar a pasta, a biblioteca mantém os vínculos entre as faixas.</p>' +
     '<div class="pr"><button class="lnk" data-act="backupExport">Salvar preferências…</button><button class="lnk" data-act="backupImport">Restaurar preferências…</button></div>' +
-    '<p class="settings-section">Manutenção</p><div class="pr"><button class="lnk" data-act="rescan">Reanalisar biblioteca</button><button class="lnk" data-act="unhide">Restaurar removidos</button><button class="lnk" data-act="health">Saúde do Cobre</button><button class="lnk" data-act="covers">Verificar capas</button><button class="lnk" data-act="updates">Atualizar Cobre…</button><button class="lnk" data-act="about">Sobre e licença</button><button class="lnk" data-act="dev">Diagnóstico</button></div>' +
+    '<p class="settings-section">Manutenção</p><div class="pr"><button class="lnk" data-act="rescan">Reanalisar biblioteca</button><button class="lnk" data-act="unhide">Restaurar removidos</button><button class="lnk" data-act="health">Saúde do Cobre</button><button class="lnk" data-act="covers">Verificar capas</button><button class="lnk" data-act="metadata">Completar ano e gênero</button><button class="lnk" data-act="updates">Atualizar Cobre…</button><button class="lnk" data-act="about">Sobre e licença</button><button class="lnk" data-act="dev">Diagnóstico</button></div>' +
     '<p class="mu">Versão ' + VERSION + ' · © 2026 Bruno C S Moraes</p>';
 }
-const zoom = (el) => { if (!el.style.backgroundImage) return; $('#big').style.backgroundImage = el.style.backgroundImage; $('#big').hidden = false; };
+const zoom = (el) => { if (!el.style.backgroundImage) return; $('#big').style.backgroundImage = fullCover(el.style.backgroundImage); $('#big').hidden = false; };
 $('#outb').onclick = (e) => openPop(e.currentTarget, outHtml());
 $('#gear').onclick = (e) => openPop(e.currentTarget, gearHtml());
 $('#fxb').onclick = (e) => openPop(e.currentTarget, fxHtml(), 'wide');
@@ -1637,6 +1690,7 @@ $('#pop').onclick = (e) => {
   else if (t.dataset.act === 'unhide') { api.unhide().then(() => { $('#pop').hidden = true; if (localStorage.dir) load(localStorage.dir); toast('Itens restaurados na biblioteca'); }); }
   else if (t.dataset.act === 'about') { $('#pop').hidden = true; aboutDlg(); }
   else if (t.dataset.act === 'covers') { $('#pop').hidden = true; coversCheck(); }
+  else if (t.dataset.act === 'metadata') { $('#pop').hidden = true; fillMetadata(); }
   else if (t.dataset.act === 'health') { $('#pop').hidden = true; healthDlg(); }
   else if (t.dataset.act === 'dev') api.devtools();
 };
@@ -1755,7 +1809,7 @@ function countPlay() {
 function bgPhoto(el) {
   const a = el._a;
   if (!phs.has(a)) phs.set(a, api.artistPhoto(a, net).catch(() => null));
-  phs.get(a).then((u) => { if (u) { el.style.backgroundImage = `url("${u}")`; el.textContent = ''; } else bg(el, el._t); });
+  phs.get(a).then((u) => { if (u) { el.style.backgroundImage = `url("${sizedCover(u, el)}")`; el.textContent = ''; } else bg(el, el._t); });
 }
 $('#sort').value = sortKey;
 $('#sort').onchange = (e) => { sortKey = e.target.value; localStorage.sort = sortKey; render(); };
@@ -1895,7 +1949,7 @@ function changePlayerLyrics(showLyrics = false) {
   applyCly();
 }
 $('#cvl').oninput = (e) => { $('#vol').value = e.target.value; $('#vol').oninput({ target: $('#vol') }); fill(e.target); };
-$('#clyr').onclick = (e) => { const p = e.target.closest('.ln'); if (p && synced) audio.currentTime = lines[p.dataset.i].t; };
+$('#clyr').onclick = (e) => { const p = e.target.closest('.ln'); if (p && synced) audio.currentTime = Math.max(0, lines[p.dataset.i].t + lyrOffset); };
 
 function fft(re, im) {
   const n = re.length;
@@ -1927,6 +1981,12 @@ function pal() {
   }
   return L;
 }
+/** Arquivo inteiro para análise, sem as cópias extras que a passagem entre processos fazia. */
+async function audioBytes(t) {
+  const response = await fetch(t.url);
+  if (!response.ok || Number(response.headers.get('content-length')) > 300e6) { void response.body?.cancel(); return null; }
+  return response.arrayBuffer();
+}
 async function analyze(t) {
   const c = $('#anc'), g = c.getContext('2d'), say = (s) => { $('#anr').innerHTML = s; };
   $('#an').hidden = false; anAbort = false;
@@ -1934,10 +1994,9 @@ async function analyze(t) {
   g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
   say('Lendo e decodificando o arquivo… (arquivos Hi-Res grandes podem demorar)');
   try {
-    const raw = await api.readFile(t.path);
+    const buf = await audioBytes(t);
     if (anAbort) return;
-    if (!raw) { say('Não consegui ler o arquivo (ou ele tem mais de 300 MB).'); return; }
-    const buf = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+    if (!buf) { say('Não consegui ler o arquivo (ou ele tem mais de 300 MB).'); return; }
     const sr = t.sr || 44100, ab = await new OfflineAudioContext(1, 1, sr).decodeAudioData(buf);
     if (anAbort) return;
     const x = ab.getChannelData(0), len = x.length, N = 2048, M = { l: 62, r: 76, t: 10, b: 30 };
@@ -2277,6 +2336,7 @@ function menuFor(tracks, o = {}) {
   if (o.album) items.push({ label: 'Abrir álbum', fn: () => openAlbumOf(tracks[0]) });
   if (o.cover) items.push('-', { label: 'Alterar capa…', fn: () => changeCover(o.cover) }, { label: 'Buscar capa de maior definição', fn: () => upgradeCover(o.cover, true) }, { label: 'Restaurar capa original', fn: () => resetCover(o.cover) });
   if (o.pl && !o.pl.smart) items.push({ label: 'Remover da playlist', fn: () => plRemove(o.pl, tracks) });
+  if (tracks.length === 1) items.push({ label: 'Procurar letra…', fn: () => pickLyrics(tracks[0]) });
   items.push('-', { label: 'Remover da biblioteca…', danger: true, fn: () => removeTracks(tracks, false) }, { label: 'Excluir do computador…', danger: true, fn: () => removeTracks(tracks, true) });
   return items;
 }
@@ -2474,17 +2534,24 @@ function drawVU2() {
   });
 }
 
+// Parado, o visual não muda: duas atualizações por segundo bastam. O vinil gira igual a 30 quadros por segundo.
+let quietSince = 0;
+function nextFrame(loop, slow = false) {
+  if (!audio.paused) quietSince = 0; else if (!quietSince) quietSince = performance.now();
+  const resting = quietSince && performance.now() - quietSince > 2000;
+  if (resting || slow) setTimeout(() => requestAnimationFrame(loop), resting ? 500 : 24); else requestAnimationFrame(loop);
+}
 function vizLoop(t) {
-  if (vz === 'cover' || document.hidden) { vizRun = false; return; }
+  if (vz === 'cover' || unseen()) { vizRun = false; return; }
   const dt = Math.min(0.05, (t - lastT) / 1000 || 0.016); lastT = t;
   ({ vinyl: drawVinyl, vu: drawVU, vu2: drawVU2, spectrum: drawSpec })[vz](dt);
-  requestAnimationFrame(vizLoop);
+  nextFrame(vizLoop, vz === 'vinyl');
 }
 function setViz(m) {
   vz = m; localStorage.viz = m; applyCrackle();
   $('#cover').hidden = m !== 'cover'; cv.hidden = m === 'cover'; $('#vnb').hidden = m !== 'vinyl';
   $('#vzb').title = 'Visual: ' + VN[m] + ' (clique para trocar)';
-  if (!vizRun && m !== 'cover' && !document.hidden) { vizRun = true; requestAnimationFrame(vizLoop); }
+  if (!vizRun && m !== 'cover' && !unseen()) { vizRun = true; requestAnimationFrame(vizLoop); }
 }
 $('#vzb').onclick = () => setViz(VZ[(VZ.indexOf(vz) + 1) % VZ.length]);
 document.addEventListener('visibilitychange', () => setViz(vz));

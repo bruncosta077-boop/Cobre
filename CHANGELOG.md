@@ -1,6 +1,29 @@
 # Histórico de versões — Cobre Desktop
 
-## 3.45.0 — Playlists em M3U8
+## 3.45.0 — Letras, metadados e playlists em M3U8
+
+**Letras**
+
+- A letra gravada nas tags do arquivo volta a aparecer, com o tempo de cada linha quando houver. Antes ela travava a tela em “Buscando letra…”.
+- O Cobre compara o arquivo .lrc ou .txt, as tags e o LRCLIB e prefere a que tem tempo. O seu texto só é trocado quando a letra é a mesma.
+- A busca entende remasterizações, participações e parcerias, procura em outros álbuns e não usa o tempo de uma gravação com outra duração.
+- **Letra errada?** abre as opções para você escolher. Os botões de 0,5 s adiantam ou atrasam a letra, e o ajuste fica salvo por música.
+- Uma música sem letra é procurada de novo depois de 14 dias; antes, nunca mais.
+- Mobile e TV recebem do computador a mesma letra, inclusive a que você escolheu. Músicas do celular também têm letra no Desktop.
+
+**Metadados**
+
+- **Preferências → Manutenção → Completar ano e gênero** procura no MusicBrainz só o que falta. Os arquivos não mudam e dá para desfazer.
+- A capa automática só é aceita quando o álbum e o artista conferem, e vem com até 1200 px. Capas já salvas não mudam sozinhas; troque uma errada pelo menu do álbum.
+
+**Desempenho e memória**
+
+- As capas da grade são abertas em miniatura, não no tamanho original. Em um teste com 600 álbuns, percorrer a biblioteca inteira passou de 966 MB para 423 MB de memória. A tela cheia continua usando a capa original.
+- Minimizado ou na bandeja, o Cobre só toca: visualizadores, disco e animações param e as capas são liberadas. No mesmo teste, de 805 MB para 323 MB.
+- A fila abre com 60 faixas e carrega o resto conforme a rolagem. Com ela aberta, o uso do processador caiu de 24% para 9%.
+- Com a música pausada, os visualizadores quase não usam o processador. A forma de onda e a análise de áudio leem o arquivo sem cópias extras.
+
+**Playlists e correções**
 
 - Exporte qualquer playlist em **Exportar M3U**, na página dela ou no menu do botão direito. Os caminhos são relativos quando possível, então a playlist continua valendo se a pasta inteira mudar de lugar. Faixas do celular não entram no arquivo.
 - Importe arquivos M3U e M3U8 em **Playlists → Importar M3U…**. O Cobre procura pelo caminho e, se a pasta mudou, por artista, título e duração. As faixas ausentes ou com mais de uma cópia possível aparecem em uma lista.
