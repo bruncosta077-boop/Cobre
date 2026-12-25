@@ -84,6 +84,28 @@ test('JavaScript manifest validation and PowerShell extraction use the same allo
   assert.deepEqual(extractorAllowedPaths().sort(), jsList);
 });
 
+test('the unpacked update package carries every local file the app loads', () => {
+  const script = fs.readFileSync(path.join(__dirname, 'scripts', 'package-update.ps1'), 'utf8');
+  const packaged = new Set([.../\$appFiles = @\(([^)]*)\)/.exec(script)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]));
+  const allowed = new Set(extractorAllowedPaths());
+  const pages = ['index.html', 'mini.html', 'account.html', 'remote.html'];
+  const pending = ['main.js', ...pages], seen = new Set();
+  while (pending.length) {
+    const file = pending.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (!/\.(js|html)$/.test(file)) continue;
+    const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
+    const pattern = file.endsWith('.html') ? /(?:src|href)="([^"#:]+\.(?:js|css))"/g : /require\('\.\/([^']+)'\)/g;
+    for (const [, name] of source.matchAll(pattern)) pending.push(path.extname(name) ? name : name + '.js');
+  }
+  assert.ok(seen.has('track-ids.js') && seen.has('renderer.js'));
+  for (const file of seen) {
+    assert.ok(packaged.has(file), file + ' falta em scripts/package-update.ps1');
+    assert.ok(allowed.has(file), file + ' não é aceito pelo atualizador');
+  }
+});
+
 test('safe updater extracts the exact font and style paths from its ZIP', { skip: process.platform !== 'win32' }, async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cobre-update-extract-test-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

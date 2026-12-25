@@ -7,8 +7,7 @@ const mm = require('music-metadata');
 
 const { Readable } = require('node:stream');
 const parseByteRange = require('./byte-range');
-const { createTrackIds, fileKey, libraryBackup } = require('./track-ids');
-const { createLyricsLookup } = require('./lyrics-search');
+const { createTrackIds, fileKey, libraryBackup, playlistFiles, lyricsSearch: { createLyricsLookup } } = require('./track-ids');
 const audioEngine = require('cobre-audio');
 const EXT = new Set(Object.keys(audioEngine.formats).map(ext => '.' + ext));
 protocol.registerSchemesAsPrivileged([{ scheme: 'cobre', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
@@ -662,6 +661,30 @@ ipcMain.handle('palette', (_e, u) => {
 
 const PLF = () => path.join(app.getPath('userData'), 'playlists.json');
 ipcMain.handle('plLoad', () => { try { return JSON.parse(fs.readFileSync(PLF(), 'utf8')); } catch { return []; } });
+ipcMain.handle('playlist:export', async (event, playlist) => {
+  if (!fromPlayer(event) || !Array.isArray(playlist?.tracks)) return false;
+  const name = String(playlist.name || 'Playlist');
+  const result = await dialog.showSaveDialog(win, {
+    title: 'Exportar playlist',
+    defaultPath: (name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/[. ]+$/, '').trim() || 'Playlist') + '.m3u8',
+    filters: [{ name: 'Playlist M3U8', extensions: ['m3u8'] }],
+  });
+  if (result.canceled || !result.filePath) return false;
+  libraryBackup.atomic(result.filePath, playlistFiles.format(name, playlist.tracks, path.dirname(result.filePath)));
+  return true;
+});
+ipcMain.handle('playlist:import', async (event, tracks) => {
+  if (!fromPlayer(event) || !Array.isArray(tracks)) return null;
+  const result = await dialog.showOpenDialog(win, {
+    title: 'Importar playlist', properties: ['openFile'],
+    filters: [{ name: 'Playlists M3U', extensions: ['m3u8', 'm3u'] }],
+  });
+  const file = result.filePaths?.[0];
+  if (result.canceled || !file) return null;
+  if (fs.statSync(file).size > 8_000_000) throw new Error('O arquivo da playlist passa do limite de 8 MB.');
+  const { name, entries } = playlistFiles.parse(playlistFiles.decode(fs.readFileSync(file)), path.dirname(file));
+  return { name: name || path.basename(file, path.extname(file)), total: entries.length, ...playlistFiles.match(entries, tracks) };
+});
 ipcMain.on('plSave', (_e, all) => { try { fs.writeFileSync(PLF(), JSON.stringify(all, null, 2)); } catch {} });
 
 const HID = () => path.join(app.getPath('userData'), 'hidden.json');

@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeTitle, scoreLyricsRecord, selectLyricsRecord, createLyricsLookup } = require('./lyrics-search');
+const { normalizeTitle, scoreLyricsRecord, selectLyricsRecord, createLyricsLookup } = require('./track-ids').lyricsSearch;
 
 const meta = { title: 'Héroes (2014 Remaster)', artist: 'David Bowie', album: 'Heroes', dur: 220 };
 const record = overrides => ({

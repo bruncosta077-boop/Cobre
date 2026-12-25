@@ -1049,7 +1049,7 @@ function render() {
       gridWindow.clear();
       $('#grid').querySelectorAll('.cv').forEach(cover => lazy.unobserve(cover));
       $('#grid').innerHTML = gs.length ? gs.map((_, i) => makeCard(i)).join('') : `<p class="empty">${topM ? 'Ainda não há reproduções neste mês.' : 'Nada por aqui.'}</p>`;
-      if (mode === 'playlists') $('#grid').insertAdjacentHTML('beforeend', '<div class="card new" data-new="pl">+ Nova playlist</div><div class="card new" data-new="smart">+ Playlist inteligente</div>');
+      if (mode === 'playlists') $('#grid').insertAdjacentHTML('beforeend', '<div class="card new" data-new="pl">+ Nova playlist</div><div class="card new" data-new="smart">+ Playlist inteligente</div><div class="card new" data-new="import">+ Importar M3U…</div>');
       if (rank && scope.artist && mode === 'artists') $('#grid').innerHTML = tierHtml(gs);
       $('#grid').querySelectorAll('.card[data-i]').forEach(observeGridCard);
     }
@@ -1420,7 +1420,7 @@ $('#bk').onclick = () => {
 $('#grid').onclick = (e) => {
   const c = e.target.closest('.card');
   if (!c) return;
-  if (c.dataset.new) return c.dataset.new === 'pl' ? newPlaylistDlg() : newSmart();
+  if (c.dataset.new) return c.dataset.new === 'pl' ? newPlaylistDlg() : c.dataset.new === 'import' ? plImport() : newSmart();
   const g = gs[c.dataset.i]; rolled = false;
   if (g.pl) { scope.pl = g.pl; return render(); }
   if (mode === 'artists' && !scope.artist) scope.artist = g.artist;
@@ -1447,6 +1447,7 @@ $('#list').onclick = (e) => {
   if (e.target.dataset.plshuf !== undefined) { shuffle = true; $('#shuf').classList.add('on'); return view.length && start(view[Math.floor(Math.random() * view.length)]); }
   if (e.target.dataset.plren !== undefined) return plRename(scope.pl);
   if (e.target.dataset.pldel !== undefined) return plDelete(scope.pl);
+  if (e.target.dataset.plexp !== undefined) return plExport(scope.pl);
   const rb = e.target.closest('[data-rvt],[data-rvx]');
   if (rb) { rvOpen = rb.dataset.rvx !== undefined ? false : !rvOpen; $('#rvbox').hidden = !rvOpen; if (rvOpen) $('#rvt').focus(); return; }
   if (e.target.dataset.s) {
@@ -2051,7 +2052,7 @@ const plTracks = (p) => (p.smart ? smartTracks(p) : p.paths.map((x) => byPath().
 function plHead(pl, v) {
   if (!pl) return '';
   const dur = v.reduce((s, t) => s + (t.dur || 0), 0);
-  return `<div class="ah"><div class="cv" id="plc"></div><div><h2>${esc(pl.name)}</h2><p>${v.length} faixas${dur ? ' · ' + fmtLong(dur) : ''}${pl.smart ? ' · inteligente' : ''}</p><div class="acts"><button class="playb" data-play title="Tocar" aria-label="Tocar"><svg><use href="#i-play"/></svg></button><button class="lnk" data-plshuf>Aleatório</button>${pl.builtin ? '' : '<button class="lnk" data-plren>Renomear</button><button class="lnk" data-pldel>Excluir playlist</button>'}</div></div></div>`;
+  return `<div class="ah"><div class="cv" id="plc"></div><div><h2>${esc(pl.name)}</h2><p>${v.length} faixas${dur ? ' · ' + fmtLong(dur) : ''}${pl.smart ? ' · inteligente' : ''}</p><div class="acts"><button class="playb" data-play title="Tocar" aria-label="Tocar"><svg><use href="#i-play"/></svg></button><button class="lnk" data-plshuf>Aleatório</button><button class="lnk" data-plexp>Exportar M3U</button>${pl.builtin ? '' : '<button class="lnk" data-plren>Renomear</button><button class="lnk" data-pldel>Excluir playlist</button>'}</div></div></div>`;
 }
 function tierHtml(list) {
   const T = [['S', 5, '#e8604c'], ['A', 4, '#f08a4b'], ['B', 3, '#f2c14e'], ['C', 2, '#9bc872'], ['D', 1, '#5fb0d6'], ['?', 0, '#8d847b']];
@@ -2200,6 +2201,30 @@ async function plDelete(pl) {
   const r = await dlg({ title: 'Excluir playlist?', text: `“${pl.name}” será excluída. As músicas continuam na biblioteca.`, buttons: [{ label: 'Cancelar', v: false }, { label: 'Excluir', v: true, danger: true }] });
   if (r.v) { pls = pls.filter((p) => p !== pl); savePls(); scope.pl = null; render(); }
 }
+const playlistRow = (t) => ({ path: t.path, title: t.title, artist: t.artist, dur: t.dur });
+async function plExport(pl) {
+  const tracks = plTracks(pl).filter((t) => !t.phoneTrack);
+  if (!tracks.length) return toast('Esta playlist não tem faixas do computador para exportar');
+  try { if (await api.ipc.invoke('playlist:export', { name: pl.name, tracks: tracks.map(playlistRow) })) toast(`${tracks.length === 1 ? '1 faixa exportada' : tracks.length + ' faixas exportadas'}`); }
+  catch { toast('Não foi possível salvar a playlist'); }
+}
+async function plImport() {
+  let r;
+  try { r = await api.ipc.invoke('playlist:import', lib.filter((t) => !t.phoneTrack).map(playlistRow)); }
+  catch { return toast('Não foi possível ler esta playlist'); }
+  if (!r) return;
+  if (r.paths.length) {
+    const names = new Set(allPls().map((p) => p.name)), base = r.name.slice(0, 120);
+    let name = base;
+    for (let n = 2; names.has(name); n++) name = `${base} (${n})`;
+    pls.push({ id: 'p' + Date.now(), name, paths: r.paths }); savePls(); render();
+    if (!r.missing.length && !r.ambiguous.length) return toast(`“${name}” importada com ${r.paths.length === 1 ? '1 faixa' : r.paths.length + ' faixas'}`);
+  }
+  const list = (title, rows) => rows.length ? `<p class="mu">${title} (${rows.length})</p><div class="notes">${rows.slice(0, 100).map(esc).join('<br>')}${rows.length > 100 ? '<br>…' : ''}</div>` : '';
+  await dlg({ title: r.paths.length ? 'Playlist importada em parte' : 'Nenhuma faixa encontrada',
+    html: `<p>${r.paths.length} de ${r.total} faixas foram encontradas na biblioteca.</p>${list('Não encontradas', r.missing)}${list('Com mais de uma cópia possível', r.ambiguous)}`,
+    buttons: [{ label: 'Fechar', v: true }] });
+}
 async function newSmart() {
   const gen = [...new Set(lib.map((t) => t.genre).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')), fm = [...new Set(lib.map((t) => t.fmt))].sort();
   const html = `<div class="fr"><label>Gênero<select id="sg"><option value="">Qualquer</option>${gen.map((g) => `<option>${esc(g)}</option>`).join('')}</select></label><label>Formato<select id="sf"><option value="">Qualquer</option>${fm.map((g) => `<option>${esc(g)}</option>`).join('')}</select></label><label>Ano de<input id="sy1" type="number" min="1900" max="2100"></label><label>Ano até<input id="sy2" type="number" min="1900" max="2100"></label><label>Nota mínima<select id="ss"><option value="0">Qualquer</option>${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${n}★ ou mais</option>`).join('')}</select></label><label>Ordem<select id="so"><option value="random">Aleatória</option><option value="plays">Mais ouvidas no mês</option><option value="recent">Mais recentes</option><option value="">Como está</option></select></label><label>Limite de faixas<input id="sl" type="number" value="50" min="1"></label><label>Adicionadas há (dias)<input id="sr" type="number" min="1" placeholder="qualquer"></label></div><label class="chk"><input type="checkbox" id="sh"> Só Hi-Res</label><label class="chk"><input type="checkbox" id="su"> Só nunca ouvidas</label>`;
@@ -2266,7 +2291,7 @@ $('#grid').oncontextmenu = (e) => {
   e.preventDefault();
   const g = gs[c.dataset.i], x = e.clientX, y = e.clientY;
   if (g.pl) {
-    const items = [{ label: 'Tocar', fn: () => g.tracks.length && playList(g.tracks) }];
+    const items = [{ label: 'Tocar', fn: () => g.tracks.length && playList(g.tracks) }, { label: 'Exportar M3U…', fn: () => plExport(g.pl) }];
     if (!g.pl.builtin) items.push({ label: 'Renomear…', fn: () => plRename(g.pl) }, '-', { label: 'Excluir playlist…', danger: true, fn: () => plDelete(g.pl) });
     return showCtx(x, y, items);
   }
