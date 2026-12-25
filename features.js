@@ -821,7 +821,7 @@ async function showUpdateDialog(knownCheck) {
   if(!downloaded.ok) return dlg({title:'Não foi possível baixar',text:downloaded.error||'O download falhou.',buttons:[{label:'Fechar',v:true}]});
   showUpdateIndicator({ ok: true, data: { ...d, readyToInstall: true } });
   const install=await dlg({title:`Cobre ${d.version} pronto`,html:`<p>O pacote foi baixado e verificado. O Cobre vai fechar e reabrir para aplicar a atualização.</p><p class="mu">Notas da versão</p><div class="notes">${notes}</div>`,buttons:[{label:'Depois',v:false},{label:'Instalar e reiniciar',v:true}]});
-  if(!install.v) return toast('Atualização baixada; você pode instalar depois em Configurações → Atualizar Cobre');
+  if(!install.v) return toast('Atualização baixada; você pode instalar depois em Preferências → Manutenção → Atualizar Cobre');
   const started=await api.ipc.invoke('cobreUpdateInstall').catch((e)=>({ok:false,error:String(e.message||e)}));
   if(!started.ok) dlg({title:'Instalação não iniciada',text:started.error||'Tente novamente.',buttons:[{label:'Fechar',v:true}]});
 }

@@ -2026,7 +2026,7 @@ async function monthlyCheck() {
   if (Date.now() - (+localStorage.lastHealth || 0) < 30 * 864e5) return;
   const h = await api.health();
   localStorage.lastHealth = Date.now();
-  if (electronState(h).old) toast('Verificação mensal: o Electron do Cobre está desatualizado. Veja em Configurações → Saúde do Cobre.');
+  if (electronState(h).old) toast('Verificação mensal: o Electron do Cobre está desatualizado. Veja em Preferências → Manutenção → Saúde do Cobre.');
 }
 setTimeout(monthlyCheck, 8000);
 
@@ -2201,7 +2201,7 @@ async function plDelete(pl) {
   if (r.v) { pls = pls.filter((p) => p !== pl); savePls(); scope.pl = null; render(); }
 }
 async function newSmart() {
-  const gen = [...new Set(lib.map((t) => t.genre).filter(Boolean))].sort(), fm = [...new Set(lib.map((t) => t.fmt))].sort();
+  const gen = [...new Set(lib.map((t) => t.genre).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')), fm = [...new Set(lib.map((t) => t.fmt))].sort();
   const html = `<div class="fr"><label>Gênero<select id="sg"><option value="">Qualquer</option>${gen.map((g) => `<option>${esc(g)}</option>`).join('')}</select></label><label>Formato<select id="sf"><option value="">Qualquer</option>${fm.map((g) => `<option>${esc(g)}</option>`).join('')}</select></label><label>Ano de<input id="sy1" type="number" min="1900" max="2100"></label><label>Ano até<input id="sy2" type="number" min="1900" max="2100"></label><label>Nota mínima<select id="ss"><option value="0">Qualquer</option>${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${n}★ ou mais</option>`).join('')}</select></label><label>Ordem<select id="so"><option value="random">Aleatória</option><option value="plays">Mais ouvidas no mês</option><option value="recent">Mais recentes</option><option value="">Como está</option></select></label><label>Limite de faixas<input id="sl" type="number" value="50" min="1"></label><label>Adicionadas há (dias)<input id="sr" type="number" min="1" placeholder="qualquer"></label></div><label class="chk"><input type="checkbox" id="sh"> Só Hi-Res</label><label class="chk"><input type="checkbox" id="su"> Só nunca ouvidas</label>`;
   const r = await dlg({
     title: 'Nova playlist inteligente', input: '', ph: 'Nome da playlist', html,
@@ -2222,7 +2222,7 @@ async function removeTracks(tracks, disk) {
   const n = tracks.length, what = n === 1 ? `“${tracks[0].title}”` : `${n} faixas`;
   const r = await dlg({
     title: disk ? 'Excluir do computador?' : 'Remover da biblioteca?',
-    text: disk ? `${what} vai para a Lixeira do Windows e sai da biblioteca. Dá para restaurar pela Lixeira.` : `${what} some da biblioteca do Cobre, mas os arquivos continuam no computador. Dá para restaurar em Configurações.`,
+    text: disk ? `${what} vai para a Lixeira do Windows e sai da biblioteca. Dá para restaurar pela Lixeira.` : `${what} some da biblioteca do Cobre, mas os arquivos continuam no computador. Dá para restaurar em Preferências → Manutenção.`,
     buttons: [{ label: 'Cancelar', v: false }, { label: disk ? 'Mover para a Lixeira' : 'Remover', v: true, danger: true }]
   });
   if (!r.v) return;
