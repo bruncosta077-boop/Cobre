@@ -203,7 +203,7 @@
     'Backup das configurações': { icon: 'box', sub: 'Recupere a biblioteca e as preferências do Cobre.',
       groups: [['Biblioteca', ['[data-act="libraryBackupExport"]', '[data-act="libraryBackupRestore"]', '[data-act="libraryMove"]']], ['Preferências', ['[data-act="backupExport"]', '[data-act="backupImport"]']]] },
     'Manutenção': { icon: 'wrench', sub: 'Ferramentas para cuidar da biblioteca e do aplicativo.',
-      groups: [['Biblioteca', ['[data-act="rescan"]', '[data-act="unhide"]', '[data-act="covers"]', '[data-act="metadata"]']], ['Aplicativo', ['[data-act="updates"]', '[data-act="health"]', '[data-act="dev"]']], ['Sobre', ['[data-act="about"]']]] },
+      groups: [['Biblioteca', ['[data-act="rescan"]', '[data-act="unhide"]', '[data-act="covers"]', '[data-act="metadata"]', '[data-act="copies"]']], ['Aplicativo', ['[data-act="updates"]', '[data-act="health"]', '[data-act="dev"]']], ['Sobre', ['[data-act="about"]']]] },
   };
   // ações (botões data-act) viram linhas com ícone e descrição; ação desconhecida ganha só o título
   const ACT = {
@@ -220,6 +220,7 @@
     unhide: ['undo', 'Traz de volta as faixas que você removeu da biblioteca.'],
     covers: ['image', 'Acha capas com menos de 500 px e procura versões maiores.'],
     metadata: ['pal', 'Procura no MusicBrainz o ano e o gênero dos álbuns que não têm.'],
+    copies: ['tracks', 'Mostra a mesma música em mais de um arquivo e esconde as cópias que você escolher.'],
     updates: ['update', 'Procura uma versão nova do Cobre.'],
     health: ['pulse', 'Versões, motor de áudio e estado da biblioteca.'],
     dev: ['code', 'Abre as ferramentas de desenvolvedor.'],

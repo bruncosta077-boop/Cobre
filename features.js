@@ -1613,3 +1613,105 @@ async function encRender() {
   $('#encl').innerHTML = L; $('#encr').innerHTML = R; $('#encs').textContent = `${encS + 1} / 2`;
 }
 FXH('init', () => { if (cur()) onTrack(cur()); });
+
+// ---------- temporizador para dormir
+const SLEEP_FADE = 20_000;
+let sleepAt = 0, sleepClock = null;
+function endSleep() {
+  clearInterval(sleepClock); sleepClock = null; sleepAt = 0; stopAfterTrack = false;
+  sleepFade = 1; applyVolume(); showSleep();
+}
+function sleepLeft() { return Math.max(0, sleepAt - Date.now()); }
+function showSleep() {
+  const minutes = Math.ceil(sleepLeft() / 60_000);
+  const text = stopAfterTrack ? 'Temporizador: para no fim da faixa' : sleepAt ? `Temporizador: ${minutes > 1 ? minutes + ' minutos' : 'menos de 1 minuto'}` : 'Temporizador para dormir';
+  const button = $('#slb');
+  button.classList.toggle('on', !!sleepAt || stopAfterTrack); button.title = text; button.setAttribute('aria-label', text);
+}
+function sleepTick() {
+  const left = sleepLeft();
+  if (!left) { audio.pause(); cancelPlaybackRequest(); endSleep(); toast('Temporizador: a música parou'); return; }
+  sleepFade = Math.min(1, left / SLEEP_FADE); applyVolume(); showSleep();
+}
+/** milissegundos, 'track' (fim da faixa) ou 0 para desligar. */
+function setSleep(value) {
+  endSleep();
+  if (value === 'track') { stopAfterTrack = true; clearTimeout(swapTimer); swapTimer = null; }
+  else if (value > 0) { sleepAt = Date.now() + value; sleepClock = setInterval(sleepTick, 500); }
+  showSleep();
+}
+async function sleepDlg() {
+  const option = (value, label) => `<label><input type="radio" name="slp" value="${value}"${value === 30 ? ' checked' : ''}><span>${label}</span></label>`;
+  const active = !!sleepAt || stopAfterTrack;
+  const r = await dlg({ title: 'Temporizador para dormir', text: active ? $('#slb').title + '.' : 'A música para sozinha. O volume baixa aos poucos no final.',
+    html: `<div class="choices">${[15, 30, 45, 60, 90].map((minutes) => option(minutes, minutes + ' minutos')).join('')}${option('track', 'No fim desta faixa')}</div>`,
+    read: () => document.querySelector('input[name=slp]:checked')?.value,
+    buttons: [{ label: 'Cancelar', v: false }, ...(active ? [{ label: 'Desligar', v: 'off' }] : []), { label: 'Começar', v: true }] });
+  if (r.v === 'off') { setSleep(0); toast('Temporizador desligado'); }
+  else if (r.v) { setSleep(r.data === 'track' ? 'track' : r.data * 60_000); toast(r.data === 'track' ? 'A música para no fim desta faixa' : `A música para em ${r.data} minutos`); }
+}
+FXH('sleep', () => { $('#slb').onclick = sleepDlg; });
+
+// ---------- controles de mídia do Windows: nome, capa e botões ao mudar o volume e na tela de bloqueio
+let mediaCover = null;
+/** Sem capa, o Windows manteria a da música anterior: entra um disco neutro. */
+function blankCover() {
+  const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 192;
+  g.fillStyle = '#181614'; g.fillRect(0, 0, 192, 192);
+  g.strokeStyle = '#c9773f'; g.lineWidth = 7; g.beginPath(); g.arc(96, 96, 52, 0, 7); g.stroke();
+  g.fillStyle = '#c9773f'; g.beginPath(); g.arc(96, 96, 9, 0, 7); g.fill();
+  return new Promise((done) => c.toBlob(done, 'image/png'));
+}
+async function showMedia(t) {
+  const session = navigator.mediaSession;
+  if (!session || !t) return;
+  const info = { title: t.title, artist: t.artist || '', album: t.album || '' };
+  session.metadata = new MediaMetadata(info);
+  const cover = await getCover(t).catch(() => null);
+  if (cur() !== t) return;
+  const blob = (cover && await fetch(cover.startsWith('cobre://app/media/') ? cover + (cover.includes('?') ? '&' : '?') + 's=384' : cover).then((r) => r.ok ? r.blob() : null, () => null)) || await blankCover();
+  if (!blob || cur() !== t) return;
+  if (mediaCover) URL.revokeObjectURL(mediaCover);
+  mediaCover = URL.createObjectURL(blob);
+  session.metadata = new MediaMetadata({ ...info, artwork: [{ src: mediaCover, sizes: cover ? '384x384' : '192x192', type: blob.type || 'image/jpeg' }] });
+}
+FXH('media', () => {
+  const session = navigator.mediaSession;
+  if (!session) return;
+  const set = (name, action) => { try { session.setActionHandler(name, action); } catch { /* ação sem suporte nesta versão */ } };
+  set('play', () => { if (audio.paused) toggle(); });
+  set('pause', () => { if (!audio.paused) toggle(); });
+  set('previoustrack', () => prev());
+  set('nexttrack', () => next(false));
+  let told = false;
+  const tell = () => { if (!told) { told = true; api.ipc.send('media:session'); } };
+  audio.addEventListener('playing', tell); deckHooks.add((el) => el.addEventListener('playing', tell));
+});
+const _goMedia = go;
+go = function (t, d, X, start) { _goMedia(t, d, X, start); void showMedia(t); };
+
+// ---------- músicas repetidas
+async function copiesDlg() {
+  const groups = CobreCopies.copyGroups(lib);
+  if (!groups.length) return toast('Nenhuma música repetida');
+  const shown = groups.slice(0, 200), extra = groups.reduce((sum, group) => sum + group.length - 1, 0);
+  const name = (path) => path.split(/[\\/]/).slice(-3).join(' › ');
+  const html = `<div class="choices copies">${shown.map((group, i) => `<fieldset><legend>${esc(group[0].title)} · ${esc(group[0].artist)}</legend>${group.map((t, j) =>
+    `<label title="${esc(t.path)}"><input type="checkbox" data-copy="${i}:${j}"${j ? ' checked' : ''}> <span>${j ? 'Esconder' : 'Manter'} · ${esc([t.codec || t.fmt, t.spec].filter(Boolean).join(' · '))}<small>${esc(name(t.path))}</small></span></label>`).join('')}</fieldset>`).join('')}</div>`;
+  const r = await dlg({ title: 'Músicas repetidas', text: `${groups.length === 1 ? '1 música aparece' : groups.length + ' músicas aparecem'} em mais de um arquivo (${extra} ${extra === 1 ? 'cópia' : 'cópias'}). As marcadas somem da biblioteca; os arquivos continuam no disco.${groups.length > shown.length ? ' Mostrando as primeiras 200.' : ''}`,
+    html, read: () => [...document.querySelectorAll('[data-copy]:checked')].map((box) => box.dataset.copy.split(':').map(Number)),
+    buttons: [{ label: 'Cancelar', v: false }, { label: 'Esconder marcadas', v: true }] });
+  if (!r.v || !r.data.length) return;
+  const chosen = new Set(r.data.map(([i, j]) => shown[i][j]));
+  // Marcar todas faria a música sumir da biblioteca: a melhor sempre fica.
+  for (const group of shown) if (group.every((t) => chosen.has(t))) chosen.delete(group[0]);
+  const paths = [...chosen].map((t) => t.path), gone = new Set(paths);
+  // Nas playlists, o arquivo que ficou entra no lugar da cópia.
+  const kept = new Map(shown.flatMap((group) => { const best = group.find((t) => !chosen.has(t)); return group.filter((t) => chosen.has(t)).map((t) => [t.path, best.path]); }));
+  for (const list of pls) if (list.paths) list.paths = list.paths.map((path) => kept.get(path) || path);
+  savePls();
+  await api.hide(paths);
+  replaceLibrary(lib.filter((t) => !gone.has(t.path)));
+  toast(`${paths.length === 1 ? '1 cópia escondida' : paths.length + ' cópias escondidas'}. Para desfazer: Manutenção → Restaurar itens removidos`);
+}
+

@@ -2,6 +2,14 @@
 
 Atualizado em 2026-12-25. As notas de cada versão ficam no [histórico](CHANGELOG.md); a visão dos quatro aplicativos, em [Estado do ecossistema](https://github.com/bruncosta077-boop/Cobre-Server/blob/main/docs/ESTADO-ECOSSISTEMA.md).
 
+## Feito na 3.47.0
+
+| Área | O que mudou |
+| --- | --- |
+| Reprodução | Temporizador para dormir, por tempo ou no fim da faixa. |
+| Windows | Faixa, capa e botões nos controles de mídia do sistema. Conferido em um Windows do GitHub: cada tecla age uma vez. |
+| Biblioteca | Localizador de músicas repetidas, sem apagar arquivos. |
+
 ## Feito na 3.46.0
 
 | Área | O que mudou |
@@ -39,7 +47,7 @@ Medido em Linux, sem placa de vídeo. No Windows os números serão outros.
 
 ## A validar
 
-- Usar a 3.46.0 em um computador com Windows: atualização por cima, letras, capas e uso de memória no Gerenciador de Tarefas.
+- Usar a 3.47.0 em um computador com Windows: atualização por cima, letras, capas e uso de memória no Gerenciador de Tarefas.
 - Na 3.46.0: volume igual na saída exclusiva, envio real ao Last.fm e pasta em unidade de rede ou pendrive.
 - Conferir a busca de letras e metadados com uma biblioteca real. Os testes usaram respostas simuladas do LRCLIB e do MusicBrainz.
 

@@ -341,7 +341,7 @@ function swap(d, X) {
 
 function advance() {
   swapTimer = null;
-  if (!nxt || nxt.t !== q[pos + 1] || !canOverlap(nxt.t)) return;
+  if (stopAfterTrack || !nxt || nxt.t !== q[pos + 1] || !canOverlap(nxt.t)) return;
   const p = nxt; nxt = null; pos++;
   go(cur(), p.d, trX());
 }
@@ -349,7 +349,7 @@ function advance() {
 function schedule() {
   countPlay();
   const nx = q[pos + 1], rem = playbackDuration() - audio.currentTime;
-  if (fx.tr === 'off' || audio.seeking || outputPending || !nx || !canOverlap(nx) || !Number.isFinite(rem) || playbackDuration() <= 0) return;
+  if (fx.tr === 'off' || stopAfterTrack || audio.seeking || outputPending || !nx || !canOverlap(nx) || !Number.isFinite(rem) || playbackDuration() <= 0) return;
   if (rem < 15 && (!nxt || nxt.t !== nx)) {
     const d = decks[1 - act];
     d.el.src = needsConversion(nx) ? nx.url + '?compat=1' : nx.url;
@@ -1516,7 +1516,7 @@ onActiveDeck('pause', () => {
   cancelSwap();
   playState(false);
 });
-onActiveDeck('ended', () => next(true));
+onActiveDeck('ended', () => { if (stopAfterTrack) endSleep(); else next(true); });
 onActiveDeck('error', handlePlaybackError);
 onActiveDeck('loadedmetadata', refreshDuration);
 onActiveDeck('durationchange', refreshDuration);
@@ -1544,8 +1544,11 @@ $('#seek').onchange = () => {
   }
   seeking = false;
 };
-$('#vol').oninput = (e) => { master.gain.value = e.target.value / 100; localStorage.vol = e.target.value; fill(e.target); };
-api.ipc.on('miniVolume', (value) => { $('#vol').value = value; master.gain.value = value / 100; localStorage.vol = value; fill($('#vol')); });
+// O temporizador para dormir baixa o volume aos poucos sem mexer no controle.
+let sleepFade = 1, stopAfterTrack = false;
+const applyVolume = () => { master.gain.value = $('#vol').value / 100 * sleepFade; };
+$('#vol').oninput = (e) => { applyVolume(); localStorage.vol = e.target.value; fill(e.target); };
+api.ipc.on('miniVolume', (value) => { $('#vol').value = value; applyVolume(); localStorage.vol = value; fill($('#vol')); });
 $('#out').onchange = async (e) => {
   const output = window.CobreExclusive;
   if (output?.routing || output?.enabled) {
@@ -1755,7 +1758,7 @@ function gearHtml() {
     '<p class="settings-section">Backup das configurações</p><div class="pr"><button class="lnk" data-act="libraryBackupExport">Salvar biblioteca…</button><button class="lnk" data-act="libraryBackupRestore">Restaurar biblioteca…</button><button class="lnk" data-act="libraryMove">Localizar nova pasta…</button></div>' +
     '<p class="mu">Guarde as playlists, capas personalizadas, histórico e correções. Ao mudar a pasta, a biblioteca mantém os vínculos entre as faixas.</p>' +
     '<div class="pr"><button class="lnk" data-act="backupExport">Salvar preferências…</button><button class="lnk" data-act="backupImport">Restaurar preferências…</button></div>' +
-    '<p class="settings-section">Manutenção</p><div class="pr"><button class="lnk" data-act="rescan">Reanalisar biblioteca</button><button class="lnk" data-act="unhide">Restaurar removidos</button><button class="lnk" data-act="health">Saúde do Cobre</button><button class="lnk" data-act="covers">Verificar capas</button><button class="lnk" data-act="metadata">Completar ano e gênero</button><button class="lnk" data-act="updates">Atualizar Cobre…</button><button class="lnk" data-act="about">Sobre e licença</button><button class="lnk" data-act="dev">Diagnóstico</button></div>' +
+    '<p class="settings-section">Manutenção</p><div class="pr"><button class="lnk" data-act="rescan">Reanalisar biblioteca</button><button class="lnk" data-act="unhide">Restaurar removidos</button><button class="lnk" data-act="health">Saúde do Cobre</button><button class="lnk" data-act="covers">Verificar capas</button><button class="lnk" data-act="copies">Procurar músicas repetidas</button><button class="lnk" data-act="metadata">Completar ano e gênero</button><button class="lnk" data-act="updates">Atualizar Cobre…</button><button class="lnk" data-act="about">Sobre e licença</button><button class="lnk" data-act="dev">Diagnóstico</button></div>' +
     '<p class="mu">Versão ' + VERSION + ' · © 2026 Bruno C S Moraes</p>';
 }
 const zoom = (el) => { if (!el.style.backgroundImage) return; $('#big').style.backgroundImage = fullCover(el.style.backgroundImage); $('#big').hidden = false; };
@@ -1794,6 +1797,7 @@ $('#pop').onclick = (e) => {
   else if (t.dataset.act === 'about') { $('#pop').hidden = true; aboutDlg(); }
   else if (t.dataset.act === 'covers') { $('#pop').hidden = true; coversCheck(); }
   else if (t.dataset.act === 'metadata') { $('#pop').hidden = true; fillMetadata(); }
+  else if (t.dataset.act === 'copies') { $('#pop').hidden = true; void copiesDlg(); }
   else if (t.dataset.act === 'health') { $('#pop').hidden = true; healthDlg(); }
   else if (t.dataset.act === 'dev') api.devtools();
 };
@@ -2664,7 +2668,7 @@ setViz(vz);
 
 $('#play').innerHTML = icon('play');
 $('#vol').value = localStorage.vol ?? 80;
-master.gain.value = $('#vol').value / 100;
+applyVolume();
 fill($('#vol')); fill($('#seek'));
 api.revLoad().then((x) => { revs = x || {}; render(); });
 render();

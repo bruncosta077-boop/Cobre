@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { loudnessTags, createLoudnessStore, createScrobbleQueue, scrobbleResult, createFolderWatch } = require('./track-ids');
-const { integratedLoudness, levelGain } = require('./desktop-library-api');
+const { copyGroups, integratedLoudness, levelGain } = require('./desktop-library-api');
 
 function meter(sampleRate, channels) {
   let Meter; const energies = []; let peak = 0;
@@ -129,4 +129,12 @@ test('pasta: detecta um arquivo de verdade', { timeout: 8000 }, async () => {
   await new Promise((resolve) => setTimeout(resolve, 300));
   fs.writeFileSync(path.join(dir, 'nova.mp3'), 'x');
   await changed; watch.stop(); fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('repetidas: mesmo disco e duração, com o melhor arquivo primeiro', () => {
+  const song = (path, more = {}) => ({ path, title: 'Ação', artist: 'Banda', album: 'Disco', no: 1, disc: 0, dur: 200, spec: '320 kbps', ...more });
+  const groups = copyGroups([song('a.mp3'), song('b.flac', { title: 'ACAO', hi: true, bits: 16, sr: 44100, spec: '16 bit · 44.1 kHz', dur: 201 }),
+    song('c.mp3', { album: 'Coletânea' }), song('d.mp3', { dur: 260 }), song('e.mp3', { spec: '128 kbps' }), song('f.mp3', { phoneTrack: true }),
+    song('g.mp3', { title: '' }), song('h.mp3', { title: 'Ação (ao vivo)' }), song('i.mp3', { disc: 2 })]);
+  assert.deepEqual(groups.map((group) => group.map((track) => track.path)), [['b.flac', 'a.mp3', 'e.mp3']]);
 });
