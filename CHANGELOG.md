@@ -1,5 +1,15 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.45.0 — Playlists em M3U8
+
+- Exporte qualquer playlist em **Exportar M3U**, na página dela ou no menu do botão direito. Os caminhos são relativos quando possível, então a playlist continua valendo se a pasta inteira mudar de lugar. Faixas do celular não entram no arquivo.
+- Importe arquivos M3U e M3U8 em **Playlists → Importar M3U…**. O Cobre procura pelo caminho e, se a pasta mudou, por artista, título e duração. As faixas ausentes ou com mais de uma cópia possível aparecem em uma lista.
+- Corrigida a atualização de instalações descompactadas: o pacote da 3.44.1 saiu sem um dos arquivos, e o aplicativo não abria. O instalador e o ZIP portátil não foram afetados.
+- Os gêneros da playlist inteligente aparecem em ordem alfabética, sem separar acentos e minúsculas.
+- Playlists, notas, histórico e ajustes são gravados com segurança: se o computador desligar no meio, o arquivo anterior continua inteiro. Um arquivo já danificado é guardado como cópia em vez de ser sobrescrito.
+- Artistas e álbuns em japonês, russo, árabe e outros alfabetos deixam de ser confundidos entre si na busca de capas, fotos e discografias.
+- As mensagens indicam o caminho certo em **Preferências → Manutenção**.
+
 ## 3.44.1 — Busca de letras mais precisa
 
 - A busca automática tenta primeiro a correspondência exata e depois combina título, artista, álbum e duração para escolher a letra mais provável.

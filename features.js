@@ -1,6 +1,6 @@
 // Cobre 3.0: recursos extras. Carregado depois do renderer.js; cada parte é isolada para não derrubar o resto.
 const FXH = (name, fn) => { try { fn(); } catch (e) { console.error('Cobre: recurso falhou:', name, e); } };
-const n2 = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\(\[].*?[\)\]]/g, '').replace(/[^a-z0-9]/g, '');
+const n2 = (s) => CobreNames.foldName(String(s || '').replace(/[\(\[].*?[\)\]]/g, '')) || CobreNames.foldName(s);
 const localDate = () => new Date().toLocaleDateString('sv-SE');
 const albumOfTrack = (t) => albums().find((g) => g.key === albumGroupKey(t));
 let ghostOn = localStorage.ghost === '1', picksMap = {}, discItems = [], ghostItems = [], disc = null, seekStyle = localStorage.seekst || 'line';
@@ -821,7 +821,7 @@ async function showUpdateDialog(knownCheck) {
   if(!downloaded.ok) return dlg({title:'Não foi possível baixar',text:downloaded.error||'O download falhou.',buttons:[{label:'Fechar',v:true}]});
   showUpdateIndicator({ ok: true, data: { ...d, readyToInstall: true } });
   const install=await dlg({title:`Cobre ${d.version} pronto`,html:`<p>O pacote foi baixado e verificado. O Cobre vai fechar e reabrir para aplicar a atualização.</p><p class="mu">Notas da versão</p><div class="notes">${notes}</div>`,buttons:[{label:'Depois',v:false},{label:'Instalar e reiniciar',v:true}]});
-  if(!install.v) return toast('Atualização baixada; você pode instalar depois em Configurações → Atualizar Cobre');
+  if(!install.v) return toast('Atualização baixada; você pode instalar depois em Preferências → Manutenção → Atualizar Cobre');
   const started=await api.ipc.invoke('cobreUpdateInstall').catch((e)=>({ok:false,error:String(e.message||e)}));
   if(!started.ok) dlg({title:'Instalação não iniciada',text:started.error||'Tente novamente.',buttons:[{label:'Fechar',v:true}]});
 }
