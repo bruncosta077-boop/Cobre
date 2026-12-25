@@ -4,7 +4,7 @@
 
   <h1>Cobre Desktop</h1>
   <p>Reprodutor de música local para Windows</p>
-  <p><strong>Versão do código: 3.46.0</strong></p>
+  <p><strong>Versão do código: 3.47.0</strong></p>
 </div>
 
 Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilucas00](https://github.com/dilucas00).
@@ -21,6 +21,12 @@ O Cobre organiza e reproduz uma biblioteca de música local. A letra vem do arqu
 Playlists podem ser exportadas e importadas em M3U8, na tela **Playlists**.
 
 O Desktop também pode compartilhar a biblioteca e o áudio diretamente com Mobile e TV após autorização. O Server coordena conta e permissões; não armazena nem retransmite os arquivos de áudio.
+
+## O que mudou na 3.47.0
+
+- **Temporizador para dormir** na barra do player.
+- **Controles de mídia do Windows** com faixa, capa e botões.
+- **Músicas repetidas:** encontra cópias e esconde as que você escolher, sem apagar arquivos.
 
 ## O que mudou na 3.46.0
 

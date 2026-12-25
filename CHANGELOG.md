@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.47.0 — Temporizador, controles do Windows e músicas repetidas
+
+- **Temporizador para dormir**, no botão de lua da barra: de 15 a 90 minutos ou no fim da faixa. O volume baixa aos poucos sem mexer no seu controle.
+- **Controles de mídia do Windows:** a faixa, a capa e os botões aparecem no painel de volume e na tela de bloqueio. As teclas de mídia continuam funcionando, uma ação por toque.
+- **Músicas repetidas**, em Preferências → Manutenção: encontra a mesma gravação em mais de um arquivo, sugere manter o melhor e esconde as cópias que você marcar. Os arquivos continuam no disco, as playlists passam a usar o que ficou, e dá para desfazer.
+
 ## 3.46.0 — Volume igual, Last.fm sem perdas e pasta atualizada
 
 **Volume igual entre as músicas**
