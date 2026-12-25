@@ -7,7 +7,7 @@ const mm = require('music-metadata');
 
 const { Readable } = require('node:stream');
 const parseByteRange = require('./byte-range');
-const { createTrackIds, fileKey, libraryBackup, playlistFiles, lyricsSearch: { createLyricsLookup } } = require('./track-ids');
+const { createTrackIds, fileKey, libraryBackup, playlistFiles, jsonFiles, lyricsSearch: { createLyricsLookup } } = require('./track-ids');
 const audioEngine = require('cobre-audio');
 const EXT = new Set(Object.keys(audioEngine.formats).map(ext => '.' + ext));
 protocol.registerSchemesAsPrivileged([{ scheme: 'cobre', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
@@ -283,7 +283,7 @@ async function walk(directory) {
   return files;
 }
 
-const { albumEditionId, discNumberFromFolder } = require('./desktop-library-api');
+const { albumEditionId, discNumberFromFolder, foldName } = require('./desktop-library-api');
 
 async function readTrack(p, libraryRoot, editionRoot = libraryRoot) {
   const base = path.basename(p, path.extname(p));
@@ -587,14 +587,14 @@ ipcMain.handle('albumCover', async (_e, p, artist, album, net) => {
 });
 const PL = () => path.join(app.getPath('userData'), 'plays.json');
 let plays = null;
-const loadPlays = () => { if (!plays) { try { plays = JSON.parse(fs.readFileSync(PL(), 'utf8')); } catch { plays = []; } } return plays; };
+const loadPlays = () => { if (!plays) { plays = jsonFiles.read(PL(), []); if (!Array.isArray(plays)) plays = []; } return plays; };
 ipcMain.handle('plays', () => loadPlays());
-ipcMain.on('playAdd', (_e, r) => { loadPlays().push(r); try { fs.writeFileSync(PL(), JSON.stringify(plays)); } catch {} });
+ipcMain.on('playAdd', (_e, r) => { loadPlays().push(r); jsonFiles.save(PL(), plays); });
 
 const ADIR = () => path.join(app.getPath('userData'), 'artists');
 let dq = Promise.resolve();
 const dqueued = (fn) => { const p = dq.then(fn); dq = p.catch(() => {}).then(() => wait(300)); return p; };
-const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+const norm = foldName;
 async function fromDeezer(name, file) {
   try {
     const res = await fetchOnline('https://api.deezer.com/search/artist?limit=5&q=' + encodeURIComponent(name), { headers: UA });
@@ -660,7 +660,7 @@ ipcMain.handle('palette', (_e, u) => {
 });
 
 const PLF = () => path.join(app.getPath('userData'), 'playlists.json');
-ipcMain.handle('plLoad', () => { try { return JSON.parse(fs.readFileSync(PLF(), 'utf8')); } catch { return []; } });
+ipcMain.handle('plLoad', () => jsonFiles.read(PLF(), []));
 ipcMain.handle('playlist:export', async (event, playlist) => {
   if (!fromPlayer(event) || !Array.isArray(playlist?.tracks)) return false;
   const name = String(playlist.name || 'Playlist');
@@ -685,12 +685,12 @@ ipcMain.handle('playlist:import', async (event, tracks) => {
   const { name, entries } = playlistFiles.parse(playlistFiles.decode(fs.readFileSync(file)), path.dirname(file));
   return { name: name || path.basename(file, path.extname(file)), total: entries.length, ...playlistFiles.match(entries, tracks) };
 });
-ipcMain.on('plSave', (_e, all) => { try { fs.writeFileSync(PLF(), JSON.stringify(all, null, 2)); } catch {} });
+ipcMain.on('plSave', (_e, all) => { jsonFiles.save(PLF(), all, 2); });
 
 const HID = () => path.join(app.getPath('userData'), 'hidden.json');
 let hidden = null;
-function loadHidden() { if (!hidden) { try { hidden = new Set(JSON.parse(fs.readFileSync(HID(), 'utf8'))); } catch { hidden = new Set(); } } return hidden; }
-const saveHidden = () => { try { fs.writeFileSync(HID(), JSON.stringify([...hidden])); } catch {} };
+function loadHidden() { if (!hidden) { const saved = jsonFiles.read(HID(), []); hidden = new Set(Array.isArray(saved) ? saved : []); } return hidden; }
+const saveHidden = () => jsonFiles.save(HID(), [...hidden]);
 function dropFromCache(paths) {
   try {
     const c = readLibrary(), s = new Set(paths);
@@ -792,8 +792,8 @@ ipcMain.handle('coverPick', async (_e, p, a, al) => {
 ipcMain.handle('coverReset', (_e, p, a, al) => { clearCustom(ckey(p, a, al)); return true; });
 
 const REV = () => path.join(app.getPath('userData'), 'reviews.json');
-ipcMain.handle('revLoad', () => { try { return JSON.parse(fs.readFileSync(REV(), 'utf8')); } catch { return {}; } });
-ipcMain.on('revSave', (_e, all) => { try { fs.writeFileSync(REV(), JSON.stringify(all, null, 2)); } catch {} });
+ipcMain.handle('revLoad', () => jsonFiles.read(REV(), {}));
+ipcMain.on('revSave', (_e, all) => { jsonFiles.save(REV(), all, 2); });
 ipcMain.on('devtools', () => win.webContents.openDevTools({ mode: 'detach' }));
 
 ipcMain.on('fs', (_e, v) => win.setFullScreen(typeof v === 'boolean' ? v : !win.isFullScreen()));

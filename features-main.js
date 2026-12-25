@@ -6,15 +6,16 @@ const { createDesktopPairingUri } = require('./desktop-pairing-qr');
 const { createDiscoveryService, findTailscaleIPv4 } = require('./desktop-discovery');
 const { sendAudioRange } = require('./byte-range');
 const { createHostGrantAuthorizer } = require('./host-grant-access');
-const { smartPlaylistState, publicLibraryPlaylists, serializeLibraryCatalog, catalogChanges, matchesCatalogRevision, desktopAudioHeaders, albumRepair: repair } = require('./desktop-library-api');
+const { jsonFiles } = require('./track-ids');
+const { foldName, smartPlaylistState, publicLibraryPlaylists, serializeLibraryCatalog, catalogChanges, matchesCatalogRevision, desktopAudioHeaders, albumRepair: repair } = require('./desktop-library-api');
 module.exports = function (X) {
   const { app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin, fromPlayer, H } = X;
   const { fetchOnline, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB } = H;
   const ud = (f) => path.join(app.getPath('userData'), f);
-  const readJ = (f, d) => { try { return JSON.parse(fs.readFileSync(ud(f), 'utf8')); } catch { return d; } };
-  const writeJ = (f, v) => { try { fs.writeFileSync(ud(f), JSON.stringify(v, null, 2)); } catch {} };
+  const readJ = (f, d) => jsonFiles.read(ud(f), d);
+  const writeJ = (f, v) => jsonFiles.save(ud(f), v, 2);
   const mkq = (ms) => { let ch = Promise.resolve(); return (fn) => { const p = ch.then(fn); ch = p.catch(() => {}).then(() => wait(ms)); return p; }; };
-  const norm2 = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\(\[].*?[\)\]]/g, '').replace(/\b(deluxe|remaster(ed)?|edition|expanded|anniversary|version|bonus|special)\b.*$/, '').replace(/[^a-z0-9]/g, '');
+  const norm2 = (s) => foldName(String(s || '').toLowerCase().normalize('NFD').replace(/[\(\[].*?[\)\]]/g, '').replace(/\b(deluxe|remaster(ed)?|edition|expanded|anniversary|version|bonus|special)\b.*$/, '')) || foldName(s);
   const cl = (s) => String(s || '').replace(/["\\]/g, '');
   const send = (ch, ...a) => { const w = getWin(); if (w && !w.isDestroyed()) w.webContents.send(ch, ...a); };
   const authorizeHostGrant = createHostGrantAuthorizer({ context: X.hostGrantContext, validate: (token) => {

@@ -1,6 +1,6 @@
 // Cobre 3.0: recursos extras. Carregado depois do renderer.js; cada parte é isolada para não derrubar o resto.
 const FXH = (name, fn) => { try { fn(); } catch (e) { console.error('Cobre: recurso falhou:', name, e); } };
-const n2 = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\(\[].*?[\)\]]/g, '').replace(/[^a-z0-9]/g, '');
+const n2 = (s) => CobreNames.foldName(String(s || '').replace(/[\(\[].*?[\)\]]/g, '')) || CobreNames.foldName(s);
 const localDate = () => new Date().toLocaleDateString('sv-SE');
 const albumOfTrack = (t) => albums().find((g) => g.key === albumGroupKey(t));
 let ghostOn = localStorage.ghost === '1', picksMap = {}, discItems = [], ghostItems = [], disc = null, seekStyle = localStorage.seekst || 'line';

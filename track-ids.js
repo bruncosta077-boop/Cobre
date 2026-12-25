@@ -438,6 +438,25 @@ const lyricsSearch = (() => {
   return { normalizeTitle, tokenSimilarity, scoreLyricsRecord, selectLyricsRecord, createLyricsLookup };
 })();
 
+// Dados do usuário em JSON. Gravar por cima do arquivo deixava-o pela metade se o computador desligasse no meio, e a
+// próxima abertura começava do zero: playlists, notas e histórico se perdiam.
+const jsonFiles = {
+  read(file, fallback) {
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch { return fallback; }
+    try { return JSON.parse(text); }
+    catch {
+      try { fs.copyFileSync(file, file + '.corrompido', fs.constants.COPYFILE_EXCL); } catch { /* já existe uma cópia */ }
+      return fallback;
+    }
+  },
+  save(file, value, indent) {
+    const text = JSON.stringify(value, null, indent);
+    try { libraryBackup.atomic(file, text); }
+    catch { try { fs.writeFileSync(file, text); } catch { /* disco cheio ou protegido */ } } // antivírus pode bloquear a troca
+  },
+};
+
 // Playlists portáteis em M3U8: lê, escreve e associa as faixas à biblioteca atual.
 const playlistFiles = (() => {
   const { fileURLToPath } = require('node:url');
@@ -518,4 +537,4 @@ const playlistFiles = (() => {
   return { decode, format, parse, match };
 })();
 
-module.exports = { createTrackIds, fileKey, libraryBackup, lyricsSearch, playlistFiles };
+module.exports = { createTrackIds, fileKey, libraryBackup, lyricsSearch, jsonFiles, playlistFiles };

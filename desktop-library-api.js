@@ -1,6 +1,13 @@
 'use strict';
 
 (() => {
+// Chave de comparação de nomes. Nomes latinos mantêm a chave de sempre (só a-z e 0-9). Em outros alfabetos ela
+// ficava vazia, e álbuns em japonês, russo ou árabe eram tratados como o mesmo.
+function foldName(value) {
+  const text = String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const key = /(?!\p{Script=Latin})\p{L}/u.test(text) ? text.replace(/[^\p{L}\p{N}]/gu, '') : text.replace(/[^a-z0-9]/g, '');
+  return key || text.trim();
+}
 const DAY = 864e5;
 const builtinPlaylists = [
   { id: 'b-mes', name: 'Mais ouvidas do mês', builtin: true, smart: { plays: 'month', order: 'plays', limit: 100 } },
@@ -104,6 +111,7 @@ const smartPlaylists = { builtinPlaylists, smartPlaylistState, evaluateSmartPlay
 if (typeof module === 'undefined' || !module.exports) {
   window.CobreSmartPlaylists = smartPlaylists;
   window.CobreCatalogEditions = { matchEditions };
+  window.CobreNames = { foldName };
   return;
 }
 
@@ -332,6 +340,7 @@ function overlayTrackMetadata(track, patch) {
 }
 
 module.exports = {
+  foldName,
   ...smartPlaylists,
   matchEditions,
   albumEditionId, discNumberFromFolder, publicLibraryTrack, publicLibraryPlaylists, desktopAudioHeaders,
