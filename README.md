@@ -4,7 +4,7 @@
 
   <h1>Cobre Desktop</h1>
   <p>Reprodutor de música local para Windows</p>
-  <p><strong>Versão atual: 3.44.1</strong></p>
+  <p><strong>Versão atual: 3.45.0</strong></p>
 </div>
 
 Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilucas00](https://github.com/dilucas00).
@@ -17,6 +17,8 @@ Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilu
 ## Sobre o projeto
 
 O Cobre organiza e reproduz uma biblioteca de música local. Letras podem ser consultadas no LRCLIB; a busca seleciona resultados por título, artista, álbum e duração e evita tratar falhas temporárias como ausência definitiva de letra.
+
+Playlists podem ser exportadas e importadas em M3U8, na tela **Playlists**.
 
 O Desktop também pode compartilhar a biblioteca e o áudio diretamente com Mobile e TV após autorização. O Server coordena conta e permissões; não armazena nem retransmite os arquivos de áudio.
 
