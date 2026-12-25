@@ -37,7 +37,7 @@ const VN_PRE = {
   Gasto: { dust: 0.7, scratch: 0.6, hiss: 0.55, rumble: 0.4, hum: 0.2, wow: 0.45, age: 0.6, rpm: 33.33 },
   'Antigo (78 rpm)': { dust: 0.8, scratch: 0.8, hiss: 0.8, rumble: 0.5, hum: 0.3, wow: 0.5, age: 0.9, rpm: 78 }
 };
-const DEF = { preset: 'Plano', bands: Array(10).fill(0), temp: 0, tr: 'gapless', cf: 'off', hp: 0, lp: 0, mono: false, bal: 0, rate: 0, crk: 'low', vu: 8, vn: { on: true, preset: 'Usado', level: 0.8, ...VN_PRE.Usado } };
+const DEF = { preset: 'Plano', bands: Array(10).fill(0), temp: 0, tr: 'gapless', lv: 'off', cf: 'off', hp: 0, lp: 0, mono: false, bal: 0, rate: 0, crk: 'low', vu: 8, vn: { on: true, preset: 'Usado', level: 0.8, ...VN_PRE.Usado } };
 let fx;
 try { fx = { ...DEF, ...JSON.parse(localStorage.fx || '{}') }; } catch { fx = { ...DEF }; }
 if (!Array.isArray(fx.bands) || fx.bands.length !== 10) fx.bands = Array(10).fill(0);
@@ -153,7 +153,12 @@ function applyFx() {
 const fxSave = () => { localStorage.fx = JSON.stringify(fx); applyFx(); applyCrackle(); };
 applyFx();
 
-const mkDeck = () => { const el = new Audio(); el.preload = 'auto'; const g = G(); ctx.createMediaElementSource(el).connect(g); g.connect(bus); return { el, g }; };
+const mkDeck = () => {
+  const el = new Audio(); el.preload = 'auto';
+  const src = ctx.createMediaElementSource(el), lv = G(), g = G();
+  src.connect(lv); lv.connect(g); g.connect(bus);
+  return { el, g, lv, src, track: null, heard: null, meter: null };
+};
 let decks = [mkDeck(), mkDeck()];
 let act = 0, audio = decks[0].el, nxt = null, swapTimer = null;
 function replaceAudioContext(rate) {
@@ -161,7 +166,8 @@ function replaceAudioContext(rate) {
   const replacement = createAudioContext(rate, true);
   const previous = ctx, oldDecks = decks;
   const source = audio.getAttribute('src'), position = audio.currentTime;
-  const volume = master.gain.value;
+  const volume = master.gain.value, { track: levelled, heard } = oldDecks[act];
+  oldDecks.forEach(stopMeter);
   const graph = createAudioGraph(replacement);
   clearTimeout(swapTimer); swapTimer = null; nxt = null;
   ctx = replacement;
@@ -170,12 +176,67 @@ function replaceAudioContext(rate) {
   master.gain.value = volume;
   decks = [mkDeck(), mkDeck()]; act = 0; audio = decks[0].el;
   decks.forEach(({ el }) => deckHooks.forEach(bind => bind(el)));
+  if (levelled) { decks[0].heard = heard; void levelDeck(decks[0], levelled); }
   oldDecks.forEach(({ el }) => { el.pause(); el.removeAttribute('src'); el.load(); });
   void previous.close().catch(() => {});
   if (source) { audio.src = source; audio.currentTime = position; }
   applyFx(); applyCrackle();
   audioGraphHooks.forEach(bind => bind());
 }
+// ---------- volume igual entre as músicas
+const levels = new Map(), meterContexts = new WeakSet();
+const trackLevel = async (t) => {
+  if (levels.has(t.path)) return levels.get(t.path);
+  const info = await api.ipc.invoke('loudness:get', t.url).catch(() => null);
+  if (levels.size >= 400) levels.delete(levels.keys().next().value);
+  levels.set(t.path, info);
+  return info;
+};
+function setLevel(d, gain) {
+  const now = d.lv.context.currentTime;
+  d.lv.gain.cancelScheduledValues(now);
+  if (d.el.paused || d.el.currentTime < 0.3) d.lv.gain.value = gain; else d.lv.gain.setTargetAtTime(gain, now, 0.12);
+}
+function stopMeter(d) {
+  if (!d.meter) return;
+  try { d.src.disconnect(d.meter); d.meter.port.postMessage('fim'); d.meter.port.onmessage = null; } catch {}
+  d.meter = null;
+}
+/** Guarda a medição quando pelo menos metade da faixa foi ouvida. */
+function finishMeter(d) {
+  stopMeter(d);
+  const heard = d.heard; d.heard = null;
+  if (!heard || !(heard.track.dur > 5)) return;
+  const part = heard.energies.length / 10 / heard.track.dur, lufs = part >= 0.5 ? CobreLoudness.integratedLoudness(heard.energies) : null;
+  if (lufs === null) return;
+  levels.delete(heard.track.path);
+  void api.ipc.invoke('loudness:save', heard.track.url, { gain: -18 - lufs, peak: heard.peak, heard: Math.min(1, part) }).catch(() => {});
+}
+async function meterDeck(d, t) {
+  const context = d.src.context;
+  if (!meterContexts.has(context)) { await context.audioWorklet.addModule('cobre://app/exclusive-worklet.js'); meterContexts.add(context); }
+  if (d.track !== t || d.meter || !decks.includes(d) || fx.lv === 'off') return;
+  const heard = d.heard ||= { track: t, energies: [], peak: 0 };
+  const meter = d.meter = new AudioWorkletNode(context, 'cobre-loudness', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit' });
+  meter.port.onmessage = ({ data }) => { heard.energies.push(...data.energies); heard.peak = Math.max(heard.peak, data.peak); };
+  d.src.connect(meter);
+}
+async function levelDeck(d, t) {
+  if (d.heard && d.heard.track !== t) finishMeter(d);
+  d.track = t;
+  if (fx.lv === 'off' || t.phoneTrack) { stopMeter(d); d.heard = null; setLevel(d, 1); return; }
+  const info = await trackLevel(t);
+  if (d.track !== t || !decks.includes(d) || fx.lv === 'off') return;
+  setLevel(d, CobreLoudness.levelGain(info, fx.lv));
+  // Sem tag e ainda sem uma medição quase completa: mede enquanto toca.
+  if (info && (Number.isFinite(info.guess) || info.heard < 0.8)) await meterDeck(d, t).catch(() => {});
+}
+const applyLevels = () => decks.forEach((d) => { if (d.track) void levelDeck(d, d.track); });
+const levelLabel = () => {
+  const gain = fx.lv === 'off' ? 1 : decks[act].lv.gain.value, db = 20 * Math.log10(gain);
+  return Math.abs(db) >= 0.05 && `Volume nivelado ${db > 0 ? '+' : '−'}${Math.abs(db).toFixed(1).replace('.', ',')} dB`;
+};
+
 const failedTracks = new Set();
 const trX = () => fx.tr === 'gapless' ? 0 : (+fx.tr || 0);
 
@@ -275,7 +336,7 @@ function swap(d, X) {
   d.g.gain.setValueCurveAtTime(up, now, dur);
   old.g.gain.setValueCurveAtTime(Float32Array.from(up, (_, i) => Math.cos(i / 63 * Math.PI / 2)), now, dur);
   requestPlay(d.el);
-  setTimeout(() => { if (old !== decks[act]) old.el.pause(); }, dur * 1000 + 150);
+  setTimeout(() => { if (old !== decks[act]) { old.el.pause(); if (old.track !== nxt?.t) finishMeter(old); } }, dur * 1000 + 150);
 }
 
 function advance() {
@@ -293,6 +354,7 @@ function schedule() {
     const d = decks[1 - act];
     d.el.src = needsConversion(nx) ? nx.url + '?compat=1' : nx.url;
     d.el.load(); d.g.gain.value = 0;
+    void levelDeck(d, nx);
     nxt = { t: nx, d };
   }
   const X = trX();
@@ -308,6 +370,7 @@ function fxHtml() {
     `<select id="fpre">${o(PRESETS.map(([n]) => [n, n]), fx.preset)}</select><div class="eqb">${bands}</div>` +
     `<p class="mu">Temperatura, do frio ao quente: <span id="ftv">${fx.temp}</span> dB</p><input type="range" id="ftmp" min="-5" max="5" step="0.5" value="${fx.temp}">` +
     `<p class="mu">Transição entre faixas</p><select id="ftr">${o([['off', 'Normal'], ['gapless', 'Sem pausa (gapless)'], ['2', 'Crossfade 2 s'], ['4', 'Crossfade 4 s'], ['6', 'Crossfade 6 s'], ['8', 'Crossfade 8 s']], fx.tr)}</select>` +
+    `<p class="mu">Volume igual entre as músicas</p><select id="flv">${o([['off', 'Desligado'], ['track', 'Por música'], ['album', 'Por álbum']], fx.lv)}</select>` +
     `<p class="mu">Crossfeed (para fones de ouvido)</p><select id="fcf">${o([['off', 'Desligado'], ['leve', 'Leve'], ['medio', 'Médio'], ['forte', 'Forte']], fx.cf)}</select>` +
     `<p class="mu">Corte de graves</p><select id="fhp">${o([[0, 'Desligado'], [40, '40 Hz'], [80, '80 Hz'], [120, '120 Hz']], fx.hp)}</select>` +
     `<p class="mu">Corte de agudos</p><select id="flp">${o([[0, 'Desligado'], [16000, '16 kHz'], [12000, '12 kHz'], [8000, '8 kHz']], fx.lp)}</select>` +
@@ -488,6 +551,44 @@ async function load(dir) {
   if (r.changed || !c.length) { lib = r.tracks; scope = { artist: null, album: null }; render(); }
   $('#status').textContent = lib.length ? '' : 'Nenhuma música encontrada. Escolha outra pasta.';
 }
+
+/** Troca os dados da biblioteca sem mexer na fila nem na tela aberta. Devolve quantas faixas são novas. */
+function replaceLibrary(rows) {
+  const known = new Map(lib.map((track) => [track.path, track]));
+  let added = 0;
+  lib = rows.map((row) => {
+    const track = known.get(row.path);
+    if (!track) { added++; return row; }
+    delete track._orig; delete track._ov; delete track.coverRevision;
+    return Object.assign(track, row);
+  });
+  ovLib = null;
+  resortLib();
+  if (scope.album) {
+    const first = scope.album.tracks[0];
+    scope.album = first ? albums().find((group) => group.key === albumGroupKey(first)) || scope.album : null;
+  }
+  render();
+  if (cur()) mark();
+  return added;
+}
+let refreshing = false, refreshAgain = false;
+/** A pasta mudou com o Cobre aberto. */
+async function refreshLibrary() {
+  if (refreshing) { refreshAgain = true; return; }
+  const dir = localStorage.dir, run = libraryLoad;
+  if (!dir) return;
+  refreshing = true;
+  try {
+    const result = await api.scan(dir);
+    if (run !== libraryLoad || dir !== localStorage.dir || !result.changed) return;
+    const added = replaceLibrary(result.tracks);
+    $('#status').textContent = lib.length ? '' : 'Nenhuma música encontrada. Escolha outra pasta.';
+    if (added) toast(added === 1 ? '1 música nova na biblioteca' : added + ' músicas novas na biblioteca');
+  } catch { /* pasta desconectada: mantém o que já está na tela */ }
+  finally { refreshing = false; if (refreshAgain) { refreshAgain = false; void refreshLibrary(); } }
+}
+api.ipc.on('library:changed', (dir) => { if (dir === localStorage.dir) void refreshLibrary(); });
 
 // Mantém só as linhas próximas da janela. Os índices continuam sendo os da biblioteca.
 const libraryScroll = new Map();
@@ -1140,7 +1241,8 @@ function go(t, d, X, start) {
   }
   else {
     nxt = null;
-    decks.forEach((k, i) => { k.g.gain.cancelScheduledValues(ctx.currentTime); k.g.gain.value = i === act ? 1 : 0; if (i !== act) k.el.pause(); });
+    decks.forEach((k, i) => { k.g.gain.cancelScheduledValues(ctx.currentTime); k.g.gain.value = i === act ? 1 : 0; if (i !== act) { k.el.pause(); finishMeter(k); k.track = null; } });
+    void levelDeck(decks[act], t);
     ctx.resume();
     $('#cur').textContent = '0:00'; $('#tot').textContent = fmt(t.dur) || '0:00';
     $('#seek').value = 0; fill($('#seek'));
@@ -1643,6 +1745,7 @@ function gearHtml() {
     '<p class="mu">Cor de destaque</p><div class="pr">' + accents + '</div>' +
     '<p class="settings-section">Biblioteca</p><label class="net"><input type="checkbox" id="netc"' + (net ? ' checked' : '') + '> Buscar capas e fotos ausentes online</label>' +
     '<label class="net"><input type="checkbox" id="phc"' + (phOn ? ' checked' : '') + '> Foto do artista na aba Artistas</label>' +
+    '<label class="net"><input type="checkbox" id="wtc"' + (localStorage.watch !== '0' ? ' checked' : '') + '> Mostrar músicas novas automaticamente</label>' +
     '<label class="net"><input type="checkbox" id="hrc"' + (hrOn ? ' checked' : '') + '> Selo Hi-Res nas faixas</label>' +
     '<p class="settings-section">Letras</p><label class="net"><input type="checkbox" id="netl"' + (netL ? ' checked' : '') + '> Buscar letras automaticamente</label>' +
     '<label class="net"><input type="checkbox" id="nply"' + (npLyrics ? ' checked' : '') + '> Mostrar letra em Tocando agora</label>' +
@@ -1708,11 +1811,12 @@ $('#pop').oninput = (e) => {
   else if (t.id === 'fbal') { fx.bal = +t.value; $('#fbv').textContent = fx.bal; fxSave(); }
 };
 $('#pop').onchange = (e) => {
-  const t = e.target, K = { ftr: 'tr', fcf: 'cf', fhp: 'hp', flp: 'lp', frate: 'rate', fcrk: 'crk', fvu: 'vu' };
+  const t = e.target, K = { ftr: 'tr', flv: 'lv', fcf: 'cf', fhp: 'hp', flp: 'lp', frate: 'rate', fcrk: 'crk', fvu: 'vu' };
   if (t.id === 'album-layout') { localStorage.albumLayout = t.value; render(); }
   else if (t.id === 'vzsel') setViz(t.value);
   else if (t.id === 'thsel') { if (window.cobreTheme) cobreTheme.set(t.value); }
   else if (t.id === 'netc') { net = t.checked; localStorage.net = net ? '1' : '0'; covs.clear(); phs.clear(); }
+  else if (t.id === 'wtc') { localStorage.watch = t.checked ? '1' : '0'; api.ipc.send('library:watch', t.checked); if (t.checked) void refreshLibrary(); }
   else if (t.id === 'hrc') { hrOn = t.checked; localStorage.hr = hrOn ? '1' : '0'; render(); }
   else if (t.id === 'bgc') { localStorage.bg = t.checked ? '1' : '0'; api.setBg(t.checked); }
   else if (t.id === 'lyst' || t.id === 'lysz') { localStorage[t.id] = t.value; applyLy(); }
@@ -1727,7 +1831,7 @@ $('#pop').onchange = (e) => {
   else if (t.id === 'vnpre') { const pr = VN_PRE[t.value]; if (pr) { Object.assign(fx.vn, pr); fx.vn.preset = t.value; syncVn(); vnSave(); } }
   else if (t.id === 'vnrpm') { fx.vn.rpm = +t.value; vnSave(); }
   else if (t.id === 'fmono') { fx.mono = t.checked; fxSave(); }
-  else if (K[t.id]) { fx[K[t.id]] = ['fhp', 'flp', 'frate', 'fvu'].includes(t.id) ? +t.value : t.value; fxSave(); }
+  else if (K[t.id]) { fx[K[t.id]] = ['fhp', 'flp', 'frate', 'fvu'].includes(t.id) ? +t.value : t.value; fxSave(); if (t.id === 'flv') applyLevels(); }
 };
 if (localStorage.accent) setAccent(localStorage.accent);
 if (localStorage.zoom) api.zoom(+localStorage.zoom);
@@ -2144,6 +2248,7 @@ function signalPathHtml() {
     fx.cf !== 'off' && 'Crossfeed', fx.mono && 'Mono', fx.bal && 'Balanço',
     vz === 'vinyl' && fx.vn.on && 'Simulação de vinil',
     typeof TB !== 'undefined' && TB.warm > 0 && 'Simulação valvulada',
+    levelLabel(),
     !['off', 'gapless'].includes(fx.tr) && 'Crossfade ' + fx.tr + ' s',
     master.gain.value !== 1 && 'Volume ' + Math.round(master.gain.value * 100) + '%',
   ].filter(Boolean);
@@ -2564,6 +2669,7 @@ fill($('#vol')); fill($('#seek'));
 api.revLoad().then((x) => { revs = x || {}; render(); });
 render();
 devices();
+api.ipc.send('library:watch', localStorage.watch !== '0');
 if (localStorage.dir) load(localStorage.dir);
 
 

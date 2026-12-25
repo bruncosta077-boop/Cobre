@@ -7,7 +7,7 @@ const mm = require('music-metadata');
 
 const { Readable } = require('node:stream');
 const parseByteRange = require('./byte-range');
-const { createTrackIds, fileKey, libraryBackup, playlistFiles, jsonFiles, lyricsSearch } = require('./track-ids');
+const { createTrackIds, fileKey, libraryBackup, playlistFiles, jsonFiles, lyricsSearch, loudnessTags, createLoudnessStore, createFolderWatch } = require('./track-ids');
 const audioEngine = require('cobre-audio');
 const EXT = new Set(Object.keys(audioEngine.formats).map(ext => '.' + ext));
 protocol.registerSchemesAsPrivileged([{ scheme: 'cobre', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
@@ -245,6 +245,23 @@ ipcMain.handle('audio:prepare', async (event, url, id) => {
 ipcMain.on('audio:cancel', (event, id) => {
   if (fromPlayer(event) && preparation?.id === id) preparation.controller.abort();
 });
+// Volume igual entre as músicas: a tag do arquivo vale mais; sem ela, o que o Cobre mediu enquanto tocava.
+const LVF = () => path.join(app.getPath('userData'), 'loudness.json');
+const loudnessStore = createLoudnessStore({ load: () => jsonFiles.read(LVF(), {}), save: (rows) => jsonFiles.save(LVF(), rows), dirname: path.dirname });
+ipcMain.handle('loudness:get', async (event, url) => {
+  const file = fromPlayer(event) && typeof url === 'string' ? resolveMediaUrl(url) : null;
+  if (!file || !EXT.has(path.extname(file).toLowerCase())) return null;
+  const stat = await fs.promises.stat(file).catch(() => null);
+  if (!stat?.isFile()) return null;
+  const tags = await mm.parseFile(file, { skipCovers: true }).then((data) => loudnessTags(data.native), () => null);
+  return tags || loudnessStore.get(file, stat) || { guess: loudnessStore.guess(file) };
+});
+ipcMain.handle('loudness:save', async (event, url, measured) => {
+  const file = fromPlayer(event) && typeof url === 'string' ? resolveMediaUrl(url) : null;
+  if (!file || !EXT.has(path.extname(file).toLowerCase()) || !measured || typeof measured !== 'object') return false;
+  const stat = await fs.promises.stat(file).catch(() => null);
+  return !!stat?.isFile() && loudnessStore.set(file, stat, measured);
+});
 function installAppProtocol() {
   protocol.handle('cobre', async (request) => {
     try {
@@ -454,6 +471,14 @@ function rendererTrack(track) {
 
 ipcMain.handle('cached', (_e, dir) => sortT((readCache(dir) || []).map((t, index) => ({ ...t, id: t.id ?? index }))).map(rendererTrack));
 
+// Músicas copiadas para a pasta aparecem sem reabrir o Cobre.
+const folderWatch = createFolderWatch({
+  watch: fs.watch, isAudio: (extension) => EXT.has(extension),
+  notify: (dir) => { if (win && !win.isDestroyed()) win.webContents.send('library:changed', dir); },
+});
+ipcMain.on('library:watch', (event, on) => { if (fromPlayer(event)) folderWatch.enable(on === true); });
+app.on('before-quit', () => folderWatch.stop());
+
 let activeLibraryScan = 0;
 ipcMain.handle('scan', async (_e, dir) => {
   const scan = ++activeLibraryScan;
@@ -497,6 +522,7 @@ ipcMain.handle('scan', async (_e, dir) => {
       console.warn('Não foi possível atualizar o cache da biblioteca:', error.code || error.name);
     } finally { await fs.promises.rm(temp, { force: true }).catch(() => {}); }
   }
+  folderWatch.follow(dir);
   return { tracks: tracks.filter(t => !hid.has(t.path)).map(rendererTrack), changed };
 });
 

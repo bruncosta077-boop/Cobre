@@ -444,7 +444,7 @@ async function covResetDlg() {
 async function lfDlg() {
   const s = await api.ipc.invoke('lfStatus');
   if (s.connected) {
-    const r = await dlg({ title: 'Last.fm', text: `Conectado como ${s.user}. O que você ouve é registrado (scrobble) depois da metade da faixa.`, buttons: [{ label: 'Fechar', v: false }, { label: 'Desconectar', v: true, danger: true }] });
+    const r = await dlg({ title: 'Last.fm', text: `Conectado como ${s.user}. O que você ouve é registrado (scrobble) depois da metade da faixa.${s.pending ? ` ${s.pending === 1 ? '1 audição aguarda' : s.pending + ' audições aguardam'} o envio.` : ''}${s.expired ? ' A sessão expirou: desconecte e conecte de novo para enviar.' : ''}`, buttons: [{ label: 'Fechar', v: false }, { label: 'Desconectar', v: true, danger: true }] });
     if (r.v) { await api.ipc.invoke('lfOff'); lfOn = false; toast('Last.fm desconectado'); }
     return;
   }
@@ -1124,23 +1124,7 @@ FXH('overrides', () => {
     if (!dir || !lib.length) return;
     const rows = await api.cached(dir).catch(() => null);
     if (!rows?.length || dir !== localStorage.dir || run !== libraryLoad) return;
-    const fresh = new Map(rows.map(track => [track.path, track]));
-    for (const track of lib) {
-      const record = fresh.get(track.path);
-      if (!record) continue;
-      delete track._orig;
-      delete track._ov;
-      delete track.coverRevision;
-      Object.assign(track, record);
-    }
-    ovLib = null;
-    resortLib();
-    if (scope.album) {
-      const first = scope.album.tracks[0];
-      scope.album = first ? albums().find(group => group.key === albumGroupKey(first)) || scope.album : null;
-    }
-    render();
-    if (cur()) mark();
+    replaceLibrary(rows);
   });
   api.ipc.invoke('ovLoad').then((m) => { ovMap = m || {}; ovLib = null; render(); });
   api.ipc.invoke('bonusLoad').then((m) => { bonusMap = m || {}; render(); });

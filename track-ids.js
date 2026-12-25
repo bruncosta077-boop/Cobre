@@ -588,4 +588,120 @@ const playlistFiles = (() => {
   return { decode, format, parse, match };
 })();
 
-module.exports = { createTrackIds, fileKey, libraryBackup, lyricsSearch, jsonFiles, playlistFiles };
+// Volume gravado nas tags (ReplayGain em MP3, FLAC, M4A, APE...; R128 em Opus).
+function loudnessTags(native) {
+  const found = {};
+  for (const { id, value } of Object.values(native || {}).flat()) {
+    const name = /(?:^|:)(replaygain_(?:track|album)_(?:gain|peak)|r128_(?:track|album)_gain)$/i.exec(String(id || ''))?.[1].toLowerCase();
+    if (!name || found[name] !== undefined) continue;
+    const text = String(Array.isArray(value) ? value[0] : value?.text ?? value ?? '').trim();
+    const number = Number(/^[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[-+]?\d+)?/i.exec(text)?.[0].replace(',', '.') ?? NaN);
+    if (Number.isFinite(number)) found[name] = number;
+  }
+  // R128 é relativo a -23 LUFS, em 1/256 dB; o ReplayGain usa -18.
+  const gain = (kind) => [found[`replaygain_${kind}_gain`], found[`r128_${kind}_gain`] / 256 + 5].find((value) => value >= -60 && value <= 24) ?? null;
+  const peak = (kind) => { const value = found[`replaygain_${kind}_peak`]; return value > 0 && value <= 20 ? value : null; };
+  const track = gain('track'), album = gain('album');
+  return track === null && album === null ? null : { track, trackPeak: peak('track'), album, albumPeak: peak('album') };
+}
+
+/** Volume medido pelo Cobre nas faixas sem tag. Uma linha por arquivo: [ganho, pico, parte ouvida, data, tamanho]. */
+function createLoudnessStore({ load, save, dirname }) {
+  let rows;
+  const all = () => {
+    if (!rows) { const saved = load(); rows = new Map(Object.entries(saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}).filter(([, row]) => Array.isArray(row) && row.length === 5)); }
+    return rows;
+  };
+  const median = (values) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+  return {
+    get(file, stat) {
+      const row = all().get(file);
+      return row && Math.abs(row[3] - stat.mtimeMs) < 1 && row[4] === stat.size ? { track: row[0], trackPeak: row[1], heard: row[2] } : null;
+    },
+    set(file, stat, { gain, peak, heard }) {
+      if (![gain, peak, heard].every(Number.isFinite) || gain < -60 || gain > 40 || peak <= 0 || peak > 20 || heard <= 0) return false;
+      const before = this.get(file, stat);
+      if (before && before.heard > heard + 0.02) return false;
+      all().set(file, [+gain.toFixed(2), +peak.toFixed(4), +Math.min(1, heard).toFixed(2), stat.mtimeMs, stat.size]);
+      save(Object.fromEntries(rows));
+      return true;
+    },
+    /** Palpite para a primeira vez: o disco da faixa, depois o resto da coleção. */
+    guess(file) {
+      const folder = dirname(file), near = [], every = [];
+      for (const [name, row] of all()) { every.push(row[0]); if (dirname(name) === folder) near.push(row[0]); }
+      return Math.min(0, near.length ? median(near) : every.length >= 5 ? median(every) : -6);
+    },
+  };
+}
+
+/** Audições do Last.fm: entram na fila antes do envio e só saem depois da confirmação. */
+function createScrobbleQueue({ load, save, send, now = Date.now }) {
+  const MAX_AGE = 14 * 86_400_000, MAX_ITEMS = 3000; // o Last.fm recusa audições com mais de 14 dias
+  const read = () => { const rows = load(); return (Array.isArray(rows) ? rows : []).filter((row) => row?.user && row.artist && row.track && row.ts * 1000 > now() - MAX_AGE); };
+  const remove = (sent) => { const keys = new Set(sent.map((row) => JSON.stringify(row))); save(read().filter((row) => !keys.has(JSON.stringify(row)))); };
+  const mine = (user) => read().filter((row) => row.user === user);
+  let running = null;
+  async function run(user) {
+    for (;;) {
+      const batch = mine(user).slice(0, 50);
+      if (!batch.length) return 'ok';
+      const result = await send(batch);
+      if (result === 'ok') { remove(batch); continue; }
+      if (result !== 'refused') return result;
+      if (batch.length === 1) { remove(batch); continue; }
+      for (const row of batch) { // uma faixa recusada não leva as outras junto
+        const single = await send([row]);
+        if (single !== 'ok' && single !== 'refused') return single;
+        remove([row]);
+      }
+    }
+  }
+  return {
+    add(user, { artist, track, album, ts }) {
+      if (!user || !artist || !track || !Number.isInteger(ts)) return false;
+      save([...read(), { user, artist: String(artist), track: String(track), album: String(album || ''), ts }].slice(-MAX_ITEMS));
+      return true;
+    },
+    pending: (user) => mine(user).length,
+    flush(user) { running ||= run(user).finally(() => { running = null; }); return running; },
+  };
+}
+/** O que fazer com a resposta do Last.fm. */
+function scrobbleResult(answer) {
+  if (!answer?.error) return answer?.scrobbles ? 'ok' : 'retry';
+  if ([8, 11, 16, 29].includes(answer.error)) return 'retry';
+  return [4, 9, 10, 13, 14, 15, 17, 26].includes(answer.error) ? 'session' : 'refused';
+}
+
+/** Avisa quando músicas entram, mudam ou saem da pasta. Espera a cópia terminar antes de avisar. */
+function createFolderWatch({ watch, isAudio, notify, quietMs = 4000, limitMs = 60_000 }) {
+  let watcher = null, folder = null, enabled = true, timer = null, since = 0;
+  const relevant = (name) => {
+    if (!name) return true;
+    const extension = /\.[a-z0-9]{2,5}$/i.exec(String(name))?.[0];
+    return !extension || isAudio(extension.toLowerCase()); // sem extensão: provavelmente uma pasta
+  };
+  const stop = () => { clearTimeout(timer); timer = null; since = 0; watcher?.close(); watcher = null; };
+  const start = () => {
+    if (watcher || !enabled || !folder) return;
+    try {
+      const current = watch(folder, { recursive: true }, (_event, name) => {
+        if (watcher !== current || !relevant(name)) return;
+        since ||= Date.now();
+        clearTimeout(timer);
+        timer = setTimeout(() => { timer = null; since = 0; notify(folder); }, Math.max(0, Math.min(quietMs, since + limitMs - Date.now())));
+        timer.unref?.();
+      });
+      watcher = current;
+      current.on('error', () => { if (watcher === current) stop(); }); // pasta desconectada
+    } catch { watcher = null; } // rede ou sistema sem suporte: continua valendo a verificação ao abrir
+  };
+  return {
+    follow(next) { if (next !== folder) { stop(); folder = next; } start(); },
+    enable(value) { enabled = !!value; if (enabled) start(); else stop(); },
+    stop, get active() { return !!watcher; },
+  };
+}
+
+module.exports = { createTrackIds, fileKey, libraryBackup, lyricsSearch, jsonFiles, playlistFiles, loudnessTags, createLoudnessStore, createScrobbleQueue, scrobbleResult, createFolderWatch };
