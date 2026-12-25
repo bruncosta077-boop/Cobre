@@ -1654,18 +1654,26 @@ FXH('sleep', () => { $('#slb').onclick = sleepDlg; });
 
 // ---------- controles de mídia do Windows: nome, capa e botões ao mudar o volume e na tela de bloqueio
 let mediaCover = null;
+/** Sem capa, o Windows manteria a da música anterior: entra um disco neutro. */
+function blankCover() {
+  const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 192;
+  g.fillStyle = '#181614'; g.fillRect(0, 0, 192, 192);
+  g.strokeStyle = '#c9773f'; g.lineWidth = 7; g.beginPath(); g.arc(96, 96, 52, 0, 7); g.stroke();
+  g.fillStyle = '#c9773f'; g.beginPath(); g.arc(96, 96, 9, 0, 7); g.fill();
+  return new Promise((done) => c.toBlob(done, 'image/png'));
+}
 async function showMedia(t) {
   const session = navigator.mediaSession;
   if (!session || !t) return;
   const info = { title: t.title, artist: t.artist || '', album: t.album || '' };
   session.metadata = new MediaMetadata(info);
   const cover = await getCover(t).catch(() => null);
-  if (!cover || cur() !== t) return;
-  const blob = await fetch(cover.startsWith('cobre://app/media/') ? cover + (cover.includes('?') ? '&' : '?') + 's=384' : cover).then((r) => r.ok ? r.blob() : null, () => null);
+  if (cur() !== t) return;
+  const blob = (cover && await fetch(cover.startsWith('cobre://app/media/') ? cover + (cover.includes('?') ? '&' : '?') + 's=384' : cover).then((r) => r.ok ? r.blob() : null, () => null)) || await blankCover();
   if (!blob || cur() !== t) return;
   if (mediaCover) URL.revokeObjectURL(mediaCover);
   mediaCover = URL.createObjectURL(blob);
-  session.metadata = new MediaMetadata({ ...info, artwork: [{ src: mediaCover, sizes: '384x384', type: blob.type || 'image/jpeg' }] });
+  session.metadata = new MediaMetadata({ ...info, artwork: [{ src: mediaCover, sizes: cover ? '384x384' : '192x192', type: blob.type || 'image/jpeg' }] });
 }
 FXH('media', () => {
   const session = navigator.mediaSession;
