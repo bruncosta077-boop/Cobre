@@ -1675,6 +1675,9 @@ FXH('media', () => {
   set('pause', () => { if (!audio.paused) toggle(); });
   set('previoustrack', () => prev());
   set('nexttrack', () => next(false));
+  let told = false;
+  const tell = () => { if (!told) { told = true; api.ipc.send('media:session'); } };
+  audio.addEventListener('playing', tell); deckHooks.add((el) => el.addEventListener('playing', tell));
 });
 const _goMedia = go;
 go = function (t, d, X, start) { _goMedia(t, d, X, start); void showMedia(t); };

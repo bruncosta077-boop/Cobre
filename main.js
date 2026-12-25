@@ -11,6 +11,8 @@ const { createTrackIds, fileKey, libraryBackup, playlistFiles, jsonFiles, lyrics
 const audioEngine = require('cobre-audio');
 const EXT = new Set(Object.keys(audioEngine.formats).map(ext => '.' + ext));
 protocol.registerSchemesAsPrivileged([{ scheme: 'cobre', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
+// Mesma identidade do atalho criado pelo instalador: os controles de mídia do Windows mostram “Cobre”.
+if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId('com.cobre.desktop');
 let win;
 const sourceCodecs = new Map();
 require('./exclusive-main')({ app, ipcMain, getWin: () => win });
@@ -986,8 +988,11 @@ app.whenReady().then(() => {
     win.loadURL('cobre://app/index.html');
     win.on('enter-full-screen', () => win.webContents.send('fs', true));
     win.on('leave-full-screen', () => win.webContents.send('fs', false));
+    // Até a primeira música, as teclas de mídia chegam por aqui. Depois, pelos controles do Windows:
+    // com os atalhos registrados, o Windows deixa de mostrar o Cobre neles.
     const keys = { MediaPlayPause: 'toggle', MediaNextTrack: 'next', MediaPreviousTrack: 'prev' };
     for (const [k, v] of Object.entries(keys)) globalShortcut.register(k, () => win.webContents.send('key', v));
+    ipcMain.on('media:session', (event) => { if (fromPlayer(event)) for (const k of Object.keys(keys)) globalShortcut.unregister(k); });
   });
 });
 
