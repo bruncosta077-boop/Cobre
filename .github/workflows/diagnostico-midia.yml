@@ -16,7 +16,3 @@ jobs:
       - name: Com o atalho atual
         shell: bash
         run: timeout 120 npx electron --autoplay-policy=no-user-gesture-required ci-media.cjs 2>&1 | grep MIDIA || true
-      - name: Sem o atalho
-        shell: bash
-        env: { SEM_ATALHO: '1' }
-        run: timeout 120 npx electron --autoplay-policy=no-user-gesture-required ci-media.cjs 2>&1 | grep MIDIA || true
