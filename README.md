@@ -20,21 +20,31 @@ O Cobre organiza e reproduz uma biblioteca de música local. Letras podem ser co
 
 O Desktop também pode compartilhar a biblioteca e o áudio diretamente com Mobile e TV após autorização. O Server coordena conta e permissões; não armazena nem retransmite os arquivos de áudio.
 
+## Ecossistema Cobre
+
+| Aplicativo | Papel |
+| --- | --- |
+| **Cobre Desktop** (este repositório) | Biblioteca e reprodução no Windows; compartilha o áudio com aparelhos autorizados. |
+| [Cobre Server](https://github.com/bruncosta077-boop/Cobre-Server) | Conta Cobre ID, autorização, presença e Connect. Não armazena nem retransmite áudio. |
+| [Cobre Mobile](https://github.com/bruncosta077-boop/Cobre-Mobile) | Player Android para as músicas do celular e do Desktop. |
+| [Cobre TV](https://github.com/bruncosta077-boop/Cobre-TV) | Player para Android TV e Google TV. |
+
 ## Atualizações e dados
 
 O aplicativo verifica atualizações ao abrir e também permite consulta manual em **Preferências → Manutenção → Atualizar Cobre**. Antes do download, mostra as notas da versão e valida o pacote. Atualizações normais preservam preferências e biblioteca no perfil do Windows.
 
 ## Compilar
 
-Requer Node.js e npm:
+Requer Windows x64 e Node.js 22.13 ou posterior:
 
 ```powershell
-npm install
+npm ci
+npm start      # abre o aplicativo em modo de desenvolvimento
 npm test
-npm run dist
+npm run dist   # gera o instalador e o ZIP em release/
 ```
 
-O instalador e o ZIP são gerados em `release/`.
+Rode `npm ci` antes dos testes: o decodificador `cobre-audio` é instalado a partir de `vendor/`. Os testes que dependem do Windows são pulados em outros sistemas.
 
 ## Licença
 
