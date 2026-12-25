@@ -7,7 +7,7 @@ const { createDiscoveryService, findTailscaleIPv4 } = require('./desktop-discove
 const { sendAudioRange } = require('./byte-range');
 const { createHostGrantAuthorizer } = require('./host-grant-access');
 const { jsonFiles } = require('./track-ids');
-const { foldName, smartPlaylistState, publicLibraryPlaylists, serializeLibraryCatalog, catalogChanges, matchesCatalogRevision, desktopAudioHeaders, albumRepair: repair } = require('./desktop-library-api');
+const { foldName, matchingReleaseGroup, topGenre, smartPlaylistState, publicLibraryPlaylists, serializeLibraryCatalog, catalogChanges, matchesCatalogRevision, desktopAudioHeaders, albumRepair: repair } = require('./desktop-library-api');
 module.exports = function (X) {
   const { app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin, fromPlayer, H } = X;
   const { fetchOnline, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB } = H;
@@ -317,12 +317,12 @@ module.exports = function (X) {
   }
   async function handle(req, res, token) {
     const u = new URL(req.url, 'http://x'), ck = ((req.headers.cookie || '').match(/ck=([^;]+)/) || [])[1];
-    const protectedPath = /^\/v1\/(?:library|now-playing)$/.test(u.pathname) || u.pathname === '/v1/commands' || /^\/v1\/tracks\/\d+\/(?:cover|stream)$/.test(u.pathname);
+    const protectedPath = /^\/v1\/(?:library|now-playing)$/.test(u.pathname) || u.pathname === '/v1/commands' || /^\/v1\/tracks\/\d+\/(?:cover|stream|lyrics)$/.test(u.pathname);
     let grant = null;
     if (protectedPath) {
       const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
       if (!bearer) { res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'WWW-Authenticate': 'Bearer', 'Cache-Control': 'no-store' }); return res.end('{"error":"unauthorized"}'); }
-      const requiredScope = u.pathname === '/v1/library' || u.pathname.endsWith('/cover') ? 'library.read'
+      const requiredScope = u.pathname === '/v1/library' || /\/(?:cover|lyrics)$/.test(u.pathname) ? 'library.read'
         : u.pathname === '/v1/now-playing' ? 'playback.read' : u.pathname === '/v1/commands' ? 'playback.control' : 'stream';
       grant = await authorizeHostGrant(bearer[1], requiredScope);
       if (res.destroyed) return;
@@ -399,9 +399,17 @@ module.exports = function (X) {
     }
     if (u.pathname === '/api/lib') { res.writeHead(200, { ...hdr, 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify(T.map(t => [t.id, t.title, t.artist, t.album, t.year, t.genre, Math.round(t.dur || 0), t.no || 0]))); }
     const m = u.pathname.match(/^\/(cover|stream)\/(\d+)$/);
-    const v1 = u.pathname.match(/^\/v1\/tracks\/(\d+)\/(cover|stream)$/);
+    const v1 = u.pathname.match(/^\/v1\/tracks\/(\d+)\/(cover|stream|lyrics)$/);
     const kind = m ? m[1] : v1?.[2], trackId = m ? +m[2] : v1 ? +v1[1] : -1, t = byId.get(trackId);
     if (!t) { res.writeHead(404); return res.end(); }
+    if (kind === 'lyrics') {
+      const found = await H.lyricsFor(t).catch(() => null);
+      if (res.destroyed) return;
+      if (!found?.text) { res.writeHead(404, { 'Cache-Control': 'no-store' }); return res.end(); }
+      const body = Buffer.from(JSON.stringify({ text: found.text.slice(0, 200_000), source: found.source }));
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': body.length, 'Cache-Control': 'private, no-store' });
+      return res.end(body);
+    }
     if (kind === 'cover') {
       const k = JSON.stringify([t.albumEditionId, t.albumArtist || t.artist, t.album, t.album ? '' : t.path, t.coverRevision]);
       let entry = rcache.get(k);
@@ -593,6 +601,29 @@ module.exports = function (X) {
       return items;
     } catch { return null; }
   });
+  // ---------- ano original e gênero dos álbuns que não têm
+  ipcMain.handle('albumFacts', async (event, artist, album) => {
+    if (!fromPlayer(event) || typeof artist !== 'string' || typeof album !== 'string' || !artist.trim() || !album.trim()) return null;
+    const all = readJ('album-facts.json', {}), key = foldName(artist) + '|' + foldName(album), saved = all[key];
+    if (saved && Date.now() - saved.t < (saved.year || saved.genre ? 180 : 30) * 864e5) return saved;
+    const ask = (path) => queued(async () => { const r = await fetchOnline('https://musicbrainz.org/ws/2/' + path, { headers: UA }); if (!r.ok) throw Error('MusicBrainz ' + r.status); return r.json(); });
+    try {
+      const various = /^(?:v[aá]rios|various)/i.test(artist.trim());
+      const bare = album.replace(/\s*[([][^\])]*[\])]/g, '').trim() || album;
+      const found = await ask('release-group/?query=' + encodeURIComponent(`releasegroup:"${cl(bare)}" AND artist:"${cl(various ? 'Various Artists' : artist)}"`) + '&limit=25&fmt=json');
+      const group = matchingReleaseGroup(found['release-groups'], artist, album);
+      const facts = { t: Date.now(), year: 0, genre: '' };
+      if (group) {
+        facts.year = +(group['first-release-date'] || '').slice(0, 4) || 0;
+        facts.genre = topGenre((await ask('release-group/' + group.id + '?inc=genres&fmt=json')).genres);
+        const owner = group['artist-credit']?.[0]?.artist?.id;
+        if (!facts.genre && owner && !various) facts.genre = topGenre((await ask('artist/' + owner + '?inc=genres&fmt=json')).genres);
+      }
+      writeJ('album-facts.json', { ...readJ('album-facts.json', {}), [key]: facts });
+      return facts;
+    } catch { return null; }
+  });
+
   // ---------- correção de informações do álbum, faixas bônus
   ipcMain.handle('ovLoad', () => readJ('overrides.json', {}));
   ipcMain.on('ovSave', (_e, v) => { writeJ('overrides.json', v); rt = null; });

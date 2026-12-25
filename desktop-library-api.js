@@ -8,6 +8,22 @@ function foldName(value) {
   const key = /(?!\p{Script=Latin})\p{L}/u.test(text) ? text.replace(/[^\p{L}\p{N}]/gu, '') : text.replace(/[^a-z0-9]/g, '');
   return key || text.trim();
 }
+// Lê LRC (inclusive [offset:], tempos por palavra e várias marcas na mesma linha) ou texto simples.
+function parseLyrics(text) {
+  const timed = [], plain = [];
+  const offset = Number(/^\s*\[offset:\s*([+-]?\d{1,6})\s*\]/im.exec(text || '')?.[1]) || 0;
+  for (const raw of String(text || '').replace(/^\uFEFF/, '').split(/\r\n|\n|\r/)) {
+    const line = raw.replace(/<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>/g, '');
+    const words = line.replace(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/g, '').replace(/\s+/g, ' ').trim();
+    const marks = [...line.matchAll(/\[(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?\]/g)];
+    if (marks.length) for (const [, minutes, seconds, fraction = ''] of marks) {
+      const time = minutes * 60 + +seconds + Number('0.' + (fraction || '0')) - offset / 1000;
+      timed.push({ t: Math.max(0, Math.round(time * 1000) / 1000), x: words });
+    } else if (!/^\s*\[[a-z#]+:/i.test(raw)) plain.push({ t: null, x: words });
+  }
+  const synced = timed.length >= 2;
+  return { synced, lines: synced ? timed.sort((a, b) => a.t - b.t) : plain.length ? plain : timed.map(({ x }) => ({ t: null, x })) };
+}
 const DAY = 864e5;
 const builtinPlaylists = [
   { id: 'b-mes', name: 'Mais ouvidas do mês', builtin: true, smart: { plays: 'month', order: 'plays', limit: 100 } },
@@ -112,6 +128,7 @@ if (typeof module === 'undefined' || !module.exports) {
   window.CobreSmartPlaylists = smartPlaylists;
   window.CobreCatalogEditions = { matchEditions };
   window.CobreNames = { foldName };
+  window.CobreLyrics = { parseLyrics };
   return;
 }
 
@@ -339,8 +356,38 @@ function overlayTrackMetadata(track, patch) {
   return next;
 }
 
+// ---------- MusicBrainz: só aceita o mesmo álbum do mesmo artista
+const editionMarks = /\s*[([][^\])]*\b(?:re-?master(?:ed)?|deluxe|expanded|anniversary|edition|edi[cç][aã]o|bonus|explicit|version)\b[^\])]*[\])]|\s+-\s+(?:single|ep)$/giu;
+const albumKey = (value) => foldName(String(value || '').replace(editionMarks, '')) || foldName(value);
+const artistKey = (value) => /^(?:v[aá]rios(?: artistas| int[eé]rpretes)?|various(?: artists)?|va)$/i.test(String(value || '').trim())
+  ? 'variousartists' : foldName(value);
+function sameRelease(row, artist, album) {
+  const credit = Array.isArray(row?.['artist-credit']) ? row['artist-credit'] : [];
+  const name = (part) => part?.name || part?.artist?.name || '';
+  const full = credit.map((part) => name(part) + (part?.joinphrase || '')).join('');
+  const wanted = artistKey(artist);
+  return !!wanted && !!albumKey(album) && albumKey(row?.title) === albumKey(album) &&
+    (artistKey(full) === wanted || artistKey(name(credit[0])) === wanted || credit.some((part) => artistKey(part?.artist?.name) === wanted));
+}
+/** Lançamentos do mesmo álbum, oficiais e mais antigos primeiro. */
+const matchingReleases = (rows, artist, album) => (Array.isArray(rows) ? rows : []).filter((row) => sameRelease(row, artist, album))
+  .sort((a, b) => (b.status === 'Official') - (a.status === 'Official') || (a.date || '9999').localeCompare(b.date || '9999'));
+/** Grupo de lançamento do álbum; null quando há mais de um com o mesmo nome (ex.: vários álbuns homônimos do artista). */
+function matchingReleaseGroup(rows, artist, album) {
+  const found = (Array.isArray(rows) ? rows : []).filter((row) => sameRelease(row, artist, album));
+  const live = /\b(?:live|ao vivo|en vivo|unplugged)\b/i.test(album);
+  const rank = (row) => (row['primary-type'] === 'Album' ? 0 : row['primary-type'] === 'EP' ? 1 : 2) * 2 +
+    ((row['secondary-types'] || []).some((type) => type !== 'Live' || !live) ? 1 : 0);
+  const best = Math.min(...found.map(rank)), top = found.filter((row) => rank(row) === best);
+  return top.length === 1 ? top[0] : null;
+}
+const topGenre = (rows) => {
+  const name = [...(rows || [])].filter((row) => row?.name && row.count !== 0).sort((a, b) => (b.count || 0) - (a.count || 0))[0]?.name || '';
+  return name.replace(/(^|[\s/&-])(\p{L})/gu, (_all, gap, letter) => gap + letter.toUpperCase());
+};
+
 module.exports = {
-  foldName,
+  foldName, parseLyrics, matchingReleases, matchingReleaseGroup, topGenre,
   ...smartPlaylists,
   matchEditions,
   albumEditionId, discNumberFromFolder, publicLibraryTrack, publicLibraryPlaylists, desktopAudioHeaders,

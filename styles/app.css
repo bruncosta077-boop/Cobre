@@ -485,7 +485,17 @@ body:has(#play[aria-label="Pausar"]) .row.cur .n::before{animation:bars 1.1s var
 .rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:24px 16px;padding:6px 12px 24px}
 
 /* ---------------------------------------------------------------- letra */
-#lyr{padding:36px 48px 50vh}
+#lyr{padding:0 48px 50vh}
+.ly-bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;min-height:44px;margin-bottom:14px;padding:8px 0;background:var(--bg)}
+.ly-bar>.mu{flex:1;font-size:var(--fs-meta)}
+.ly-shift{display:inline-flex;align-items:center;gap:8px}
+.ly-shift b{min-width:44px;text-align:center;font-size:var(--fs-meta);font-variant-numeric:tabular-nums}
+.ly-shift b:empty{display:none}
+.ly-list{max-height:46vh;overflow:auto;display:grid;gap:4px;text-align:left}
+.ly-list input{width:auto;flex:none;margin:3px 0 0}
+.ly-list label{display:flex;flex-direction:row;gap:10px;align-items:flex-start;padding:9px 10px;border:1px solid var(--line);border-radius:var(--r-md);cursor:pointer}
+.ly-list label:has(:checked){border-color:var(--cu);background:var(--accent-soft)}
+.ly-list i{font-style:normal;color:var(--muted);font-size:var(--fs-meta)}
 .ln{font-size:28px;font-weight:800;line-height:1.28;letter-spacing:-.022em;margin:0 0 18px;color:var(--faint);text-wrap:balance;transition:color var(--t-slow) var(--ease-warm)}
 .ln.on,#lyr.plain .ln{color:var(--text)}
 #lyr.plain .ln{font-size:18px;font-weight:400;line-height:1.6;letter-spacing:0;margin-bottom:4px}

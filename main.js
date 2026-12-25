@@ -7,7 +7,7 @@ const mm = require('music-metadata');
 
 const { Readable } = require('node:stream');
 const parseByteRange = require('./byte-range');
-const { createTrackIds, fileKey, libraryBackup, playlistFiles, jsonFiles, lyricsSearch: { createLyricsLookup } } = require('./track-ids');
+const { createTrackIds, fileKey, libraryBackup, playlistFiles, jsonFiles, lyricsSearch } = require('./track-ids');
 const audioEngine = require('cobre-audio');
 const EXT = new Set(Object.keys(audioEngine.formats).map(ext => '.' + ext));
 protocol.registerSchemesAsPrivileged([{ scheme: 'cobre', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
@@ -283,7 +283,7 @@ async function walk(directory) {
   return files;
 }
 
-const { albumEditionId, discNumberFromFolder, foldName } = require('./desktop-library-api');
+const { albumEditionId, discNumberFromFolder, foldName, matchingReleases } = require('./desktop-library-api');
 
 async function readTrack(p, libraryRoot, editionRoot = libraryRoot) {
   const base = path.basename(p, path.extname(p));
@@ -464,29 +464,71 @@ function fetchOnline(url, options = {}) {
 }
 
 const LDIR = () => path.join(app.getPath('userData'), 'lyrics');
-const lookupLrclib = createLyricsLookup({
+const { isSynced, sameText, fromTags } = lyricsSearch;
+const lookupLrclib = lyricsSearch.createLyricsLookup({
   fetchOnline,
   userAgent: `CobreDesktop/${app.getVersion()} (https://github.com/bruncosta077-boop/Cobre)`
 });
-const fromLrclib = (meta) => lookupLrclib(meta);
+const lyricsFile = (meta, version = 3) => path.join(LDIR(), crypto.createHash('md5').update(version === 3
+  ? `lrclib-v3|${meta.artist}|${meta.title}|${meta.album || ''}|${Math.round(Number(meta.dur) || 0)}`
+  : `lrclib-v2|${meta.artist}|${meta.title}|${meta.album}`).digest('hex'));
+const fresh = (file, days) => { try { return Date.now() - fs.statSync(file).mtimeMs < days * 864e5; } catch { return false; } };
+const readText = (file) => { try { return fs.statSync(file).size <= 1_000_000 ? playlistFiles.decode(fs.readFileSync(file)).trim() : ''; } catch { return ''; } };
+const lyricsJobs = new Map();
 
-ipcMain.handle('lyrics', async (_e, p, meta, net) => {
-  for (const ext of ['.lrc', '.txt']) {
-    const f = p.replace(/\.[^.]+$/, ext);
-    try { if (fs.existsSync(f)) return fs.readFileSync(f, 'utf8'); } catch {}
-  }
-  try { const m = await mm.parseFile(p, { skipCovers: true }); if (m.common.lyrics?.[0]) return m.common.lyrics[0]; } catch {}
-  if (!meta || !meta.title || !meta.artist) return '';
-  const f = path.join(LDIR(), crypto.createHash('md5').update(`lrclib-v2|${meta.artist}|${meta.title}|${meta.album}`).digest('hex') + '.lrc');
+async function onlineLyrics(meta, net) {
+  const file = lyricsFile(meta), cached = readText(file + '.lrc');
+  // o LRCLIB cresce todo dia: volta a procurar o que faltava ou só tinha texto
+  if (cached && (isSynced(cached) || !net || fresh(file + '.lrc', 30))) return cached;
+  if (!cached && (!net || fresh(file + '.none', 14))) return net ? '' : readText(lyricsFile(meta, 2) + '.lrc');
+  if (!lyricsJobs.has(file)) lyricsJobs.set(file, lookupLrclib(meta).finally(() => lyricsJobs.delete(file)));
+  const found = await lyricsJobs.get(file);
+  if (found === null) return cached || readText(lyricsFile(meta, 2) + '.lrc');
   try {
-    if (fs.existsSync(f)) return fs.readFileSync(f, 'utf8');
-    if (!net || fs.existsSync(f + '.none')) return '';
-    const r = await fromLrclib(meta);
     fs.mkdirSync(LDIR(), { recursive: true });
-    if (r) { fs.writeFileSync(f, r); return r; }
-    if (r === false) fs.writeFileSync(f + '.none', '');
+    if (found) { libraryBackup.atomic(file + '.lrc', found); fs.rmSync(file + '.none', { force: true }); }
+    else if (cached) fs.utimesSync(file + '.lrc', new Date(), new Date());
+    else fs.writeFileSync(file + '.none', '');
   } catch {}
-  return '';
+  return found || cached;
+}
+/** Escolha manual, depois a melhor letra local e a do LRCLIB; com tempo ganha de sem tempo. */
+async function lyricsFor(file, meta, net) {
+  const known = !!meta?.title && !!meta.artist;
+  const picked = known && readText(lyricsFile(meta) + '.pick.lrc');
+  if (picked) return { text: picked, source: 'Escolhida por você' };
+  let local = null;
+  if (file && path.isAbsolute(file)) {
+    const base = file.replace(/\.[^.\\/]+$/, '');
+    for (const ext of ['.lrc', '.txt']) {
+      const text = readText(base + ext);
+      if (text && (!local || isSynced(text))) local = { text, source: 'Arquivo ' + ext };
+      if (local && isSynced(local.text)) return local;
+    }
+    try {
+      const text = fromTags((await mm.parseFile(file, { skipCovers: true })).common.lyrics);
+      if (text && (!local || isSynced(text))) local = { text, source: 'Tags do arquivo' };
+      if (local && isSynced(local.text)) return local;
+    } catch {}
+  }
+  if (!known) return local;
+  const online = await onlineLyrics(meta, net).catch(() => '');
+  if (online && (!local || (isSynced(online) && sameText(local.text, online)))) return { text: online, source: 'LRCLIB' };
+  return local;
+}
+const lyricsMeta = (meta) => ({ title: String(meta?.title || '').slice(0, 512), artist: String(meta?.artist || '').slice(0, 512),
+  album: String(meta?.album || '').slice(0, 512), dur: Number(meta?.dur) || 0 });
+
+ipcMain.handle('lyrics', (_e, p, meta, net) => lyricsFor(typeof p === 'string' ? p : '', lyricsMeta(meta), !!net));
+ipcMain.handle('lyrics:search', (event, text, meta) => fromPlayer(event) ? lookupLrclib.search(text, lyricsMeta(meta)) : null);
+ipcMain.handle('lyrics:pick', (event, meta, text) => {
+  if (!fromPlayer(event)) return false;
+  const file = lyricsFile(lyricsMeta(meta)) + '.pick.lrc';
+  if (text === null) { fs.rmSync(file, { force: true }); return true; }
+  if (typeof text !== 'string' || !text.trim() || text.length > 200_000) return false;
+  fs.mkdirSync(LDIR(), { recursive: true });
+  libraryBackup.atomic(file, text);
+  return true;
 });
 
 const CDIR = () => path.join(app.getPath('userData'), 'covers');
@@ -496,18 +538,42 @@ let chain = Promise.resolve();
 const queued = (fn) => { const p = chain.then(fn); chain = p.catch(() => {}).then(() => wait(1100)); return p; };
 const clean = (s) => String(s || '').replace(/["\\]/g, '');
 
+const COVER_NONE_DAYS = 30;
+async function releasesOf(artist, album) {
+  const qs = encodeURIComponent(`release:"${clean(album)}" AND artist:"${clean(artist)}"`);
+  const res = await fetchOnline(`https://musicbrainz.org/ws/2/release/?query=${qs}&limit=25&fmt=json`, { headers: UA });
+  return res.ok ? matchingReleases((await res.json()).releases, artist, album) : null;
+}
+async function deezerCover(artist, album) {
+  const r = await fetchOnline('https://api.deezer.com/search/album?limit=10&q=' + encodeURIComponent(`${artist} ${album}`), { headers: UA });
+  if (!r.ok) return null;
+  const same = ((await r.json()).data || []).find((x) => norm(x.title) === norm(album) && norm(x.artist?.name || '') === norm(artist));
+  return same ? same.cover_xl || same.cover_big || '' : '';
+}
+/** true quando salvou, false quando o álbum não tem capa nas fontes, null quando não deu para consultar. */
 async function fromNet(artist, album, file) {
+  let answered = true;
+  const save = async (url) => {
+    const c = await fetchOnline(url, { headers: UA });
+    if (!c.ok) { if (c.status !== 404) answered = false; return false; }
+    const bytes = Buffer.from(await c.arrayBuffer());
+    if (nativeImage.createFromBuffer(bytes).isEmpty()) return false;
+    fs.writeFileSync(file, bytes);
+    return true;
+  };
   try {
-    const qs = encodeURIComponent(`release:"${clean(album)}" AND artist:"${clean(artist)}"`);
-    const res = await fetchOnline(`https://musicbrainz.org/ws/2/release/?query=${qs}&limit=5&fmt=json`, { headers: UA });
-    if (!res.ok) return null;
-    const r = await res.json();
-    for (const rel of r.releases || []) {
-      const c = await fetchOnline(`https://coverartarchive.org/release/${rel.id}/front-500`, { headers: UA });
-      if (c.ok) { fs.writeFileSync(file, Buffer.from(await c.arrayBuffer())); return true; }
-    }
-    return false;
-  } catch { return null; }
+    const releases = await releasesOf(artist, album);
+    if (!releases) answered = false;
+    for (const rel of (releases || []).slice(0, 3)) if (await save(`https://coverartarchive.org/release/${rel.id}/front-1200`)) return true;
+    const group = releases?.find((rel) => rel['release-group']?.id)?.['release-group'].id;
+    if (group && await save(`https://coverartarchive.org/release-group/${group}/front-1200`)) return true;
+  } catch { answered = false; }
+  try {
+    const url = await deezerCover(artist, album);
+    if (url === null) answered = false;
+    else if (url && await save(url)) return true;
+  } catch { answered = false; }
+  return answered ? false : null;
 }
 
 function folderArt(dir) {
@@ -577,7 +643,7 @@ ipcMain.handle('albumCover', async (_e, p, artist, album, net) => {
     const picture = await readEmbeddedArtwork(p, sharedEditionByPath.get(p));
     if (picture?.file === p) { fs.writeFileSync(f, Buffer.from(picture.data)); return ok(); }
     if (picture) return picture.image.resize({ width: Math.min(640, picture.image.getSize().width) }).toDataURL();
-    if (net && album && artist && !fs.existsSync(f + '.none')) {
+    if (net && album && artist && !fresh(f + '.none', COVER_NONE_DAYS)) {
       const r = await queued(() => fromNet(artist, album, f));
       if (r) return ok();
       if (r === false) fs.writeFileSync(f + '.none', '');
@@ -752,9 +818,7 @@ async function bestCover(artist, album) {
     } catch {}
   };
   try {
-    const qs = encodeURIComponent(`release:"${clean(album)}" AND artist:"${clean(artist)}"`);
-    const res = await queued(() => fetchOnline(`https://musicbrainz.org/ws/2/release/?query=${qs}&limit=3&fmt=json`, { headers: UA }));
-    if (res.ok) for (const rel of ((await res.json()).releases || []).slice(0, 3)) await grab(`https://coverartarchive.org/release/${rel.id}/front`);
+    for (const rel of (await queued(() => releasesOf(artist, album)) || []).slice(0, 3)) await grab(`https://coverartarchive.org/release/${rel.id}/front`);
   } catch {}
   try {
     const r = await dqueued(() => fetchOnline('https://api.deezer.com/search/album?limit=5&q=' + encodeURIComponent(`${artist} ${album}`), { headers: UA }));
@@ -860,7 +924,7 @@ app.on('window-all-closed', () => { if (win) app.quit(); });
 let cobreFeatures = {}, cobreIdentity = {};
 try { cobreIdentity = require('./cobre-id-main').init({ app, ipcMain, BrowserWindow, safeStorage, version: app.getVersion(), fromPlayer, remoteHostActive: () => Boolean(cobreFeatures.isRemoteActive?.()), metadataChanged: installSharedMetadata, remoteIdentityChanged: () => cobreFeatures.refreshDiscovery?.() }) || {}; } catch (e) { console.error('cobre-id', e); }
 try {
-  cobreFeatures = require('./features-main')({ app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin: () => win, fromPlayer, authorizeHostGrant: (token) => cobreIdentity.validateHostGrant?.(token), hostGrantContext: cobreIdentity.hostGrantContext, H: { fetchOnline, applySharedMetadata, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB, mediaUrl } }) || {};
+  cobreFeatures = require('./features-main')({ app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin: () => win, fromPlayer, authorizeHostGrant: (token) => cobreIdentity.validateHostGrant?.(token), hostGrantContext: cobreIdentity.hostGrantContext, H: { fetchOnline, lyricsFor: (track) => lyricsFor(track.path, lyricsMeta(track), preferenceSnapshot.netl !== '0'), applySharedMetadata, curCover, ckey, customOf, clearCustom, CDIR, UA, queued, wait, LIB, mediaUrl } }) || {};
 } catch (e) { console.error('features-main', e); }
 try { require('./update-main')({ app, ipcMain, getWin: () => win }); } catch (e) { console.error('cobre-updater', e); }
 

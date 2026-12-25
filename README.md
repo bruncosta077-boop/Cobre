@@ -16,7 +16,7 @@ Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilu
 
 ## Sobre o projeto
 
-O Cobre organiza e reproduz uma biblioteca de música local. Letras podem ser consultadas no LRCLIB; a busca seleciona resultados por título, artista, álbum e duração e evita tratar falhas temporárias como ausência definitiva de letra.
+O Cobre organiza e reproduz uma biblioteca de música local. A letra vem do arquivo .lrc ou .txt, das tags ou do [LRCLIB](https://lrclib.net), com preferência para a sincronizada; dá para trocar a letra e ajustar o tempo. Ano, gênero e capa que faltarem podem ser completados pelo MusicBrainz e pelo Cover Art Archive, sem alterar os arquivos.
 
 Playlists podem ser exportadas e importadas em M3U8, na tela **Playlists**.
 

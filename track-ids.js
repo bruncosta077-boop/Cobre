@@ -298,144 +298,195 @@ const libraryBackup = (() => {
 // Este arquivo reúne módulos que só o processo principal usa. Um arquivo novo no pacote de atualização seria recusado
 // pelos atualizadores das versões já instaladas sem app.asar, então código novo do processo principal entra aqui.
 
-// Busca de letras no LRCLIB.
+// Busca de letras no LRCLIB. A mesma lógica existe em LyricsMatch.kt no Mobile e na TV; mude as três juntas.
 const lyricsSearch = (() => {
-  function normalizeTitle(value) {
-    return String(value || '')
-      .normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .replace(/\s*[([][^\])]*(?:remaster(?:ed)?|radio edit|single version|album version|deluxe edition)[^\])]*[\])]/g, ' ')
-      .replace(/\b(feat(?:uring)?|ft)\.?\s+.*$/g, ' ')
-      .replace(/[^\p{L}\p{N}]+/gu, ' ')
-      .trim();
-  }
+  // Marcas de edição que não mudam a letra nem o tempo: "(2011 Remaster)", "- Radio Edit", "(feat. X)", "[Bonus Track]".
+  const EDITION = String.raw`(?:\d{4}\s+)?(?:digital(?:ly)?\s+)?(?:re-?master(?:ed|izad[oa])?(?:\s+(?:version|edition|\d{4}))?|radio edit|single version|album version|deluxe(?: edition| version)?|bonus track|faixa b[oô]nus|mono|stereo|explicit|clean)(?:\s+\d{4})?`;
+  const BRACKETED = new RegExp(String.raw`\s*[([][^\])]*\b(?:${EDITION})\b[^\])]*[\])]`, 'giu');
+  const TRAILING = new RegExp(String.raw`\s+[-–—]\s+(?:${EDITION})\s*$`, 'iu');
+  const FEATURED = /\s*[([]\s*(?:feat(?:uring)?|ft|part(?:icipação)?)\b\.?[^\])]*[\])]|\s+(?:feat(?:uring)?|ft)\b\.?\s+.*$/giu;
+  // Gravações diferentes: a letra pode ser outra e o tempo com certeza é.
+  const VERSIONS = [/\b(?:live|ao vivo|en vivo|unplugged)\b/, /\b(?:acoustic|acustic[oa])\b/, /\b(?:remix|rmx|club mix|extended)\b/,
+    /\bdemo\b/, /\b(?:karaoke|instrumental|playback)\b/, /\b(?:sped up|slowed|nightcore)\b/];
 
-  function tokenSimilarity(left, right) {
-    const a = new Set(normalizeTitle(left).split(/\s+/).filter(Boolean));
-    const b = new Set(normalizeTitle(right).split(/\s+/).filter(Boolean));
+  const cleanTitle = (value) => {
+    const text = String(value || '');
+    return text.replace(FEATURED, '').replace(BRACKETED, '').replace(TRAILING, '').replace(/\s+/g, ' ').trim() || text.trim();
+  };
+  const plain = (value) => String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const normalizeTitle = (value) => plain(cleanTitle(value));
+  const artistParts = (value) => String(value || '').split(/\s*(?:;|\/|,|&|\+|\bfeat(?:uring)?\b\.?|\bft\b\.?|\bvs\b\.?|\s[xe]\s|\band\b)\s*/i)
+    .map(plain).filter(Boolean);
+  const primaryArtist = (value) => String(value || '').split(/\s*(?:;|\s\/\s|\bfeat(?:uring)?\b\.?|\bft\b\.?)\s*/i)[0].trim() || String(value || '').trim();
+
+  function overlap(left, right) {
+    const a = new Set(left.split(' ').filter(Boolean)), b = new Set(right.split(' ').filter(Boolean));
     if (!a.size || !b.size) return 0;
     let shared = 0;
     for (const token of a) if (b.has(token)) shared++;
     return (2 * shared) / (a.size + b.size);
   }
+  const tokenSimilarity = (left, right) => overlap(normalizeTitle(left), normalizeTitle(right));
+  function artistSimilarity(left, right) {
+    const direct = overlap(plain(left), plain(right));
+    if (direct >= 0.9) return direct;
+    const a = artistParts(left), b = artistParts(right);
+    // "Artista A & Artista B" e "Artista A": o LRCLIB costuma guardar só o principal
+    return a.length && b.length && (a[0] === b[0] || a.includes(plain(right)) || b.includes(plain(left))) ? Math.max(direct, 0.9) : direct;
+  }
+  const versionOf = (value) => { const text = plain(value); return VERSIONS.map((pattern) => pattern.test(text)).join(); };
+
+  const durationGap = (record, meta) => {
+    const expected = Number(meta.dur), found = Number(record.duration);
+    return expected > 0 && found > 0 ? Math.abs(expected - found) : null;
+  };
+  // Acima disso é outra gravação ou outro corte: o texto serve, o tempo das linhas não.
+  const SYNC_TOLERANCE = 6;
+  const usableSync = (record, meta) => !!record.syncedLyrics && (durationGap(record, meta) ?? 0) <= SYNC_TOLERANCE;
 
   function scoreLyricsRecord(record, meta) {
     if (!record || typeof record !== 'object') return 0;
     const title = tokenSimilarity(meta.title, record.trackName);
-    const artist = tokenSimilarity(meta.artist, record.artistName);
+    const artist = artistSimilarity(meta.artist, record.artistName);
     if (title < 0.55 || artist < 0.4) return 0;
-
-    const albumExpected = normalizeTitle(meta.album);
-    const albumFound = normalizeTitle(record.albumName);
     let score = title * 0.58 + artist * 0.34;
-    if (albumExpected && albumFound) score += tokenSimilarity(meta.album, record.albumName) * 0.08;
-    else if (albumExpected) score += 0.04;
-
-    const expectedDuration = Number(meta.dur);
-    const foundDuration = Number(record.duration);
-    if (expectedDuration > 0 && foundDuration > 0) {
-      const difference = Math.abs(expectedDuration - foundDuration);
-      if (difference <= 3) score += 0.04;
-      else if (difference <= 12) score += 0.02;
-      else if (difference > 45) score -= 0.08;
-    }
-    if (record.syncedLyrics) score += 0.005;
-    return Math.max(0, Math.min(1, score));
+    if (plain(meta.album) && plain(record.albumName)) score += tokenSimilarity(meta.album, record.albumName) * 0.05;
+    else if (plain(meta.album)) score += 0.025;
+    const gap = durationGap(record, meta);
+    if (gap !== null) score += gap <= 2 ? 0.06 : gap <= SYNC_TOLERANCE ? 0.04 : gap <= 15 ? 0 : gap <= 45 ? -0.06 : -0.16;
+    if (versionOf(meta.title + ' ' + (meta.album || '')) !== versionOf(record.trackName + ' ' + (record.albumName || '')) &&
+        versionOf(meta.title) !== versionOf(record.trackName)) score -= 0.12;
+    if (usableSync(record, meta)) score += 0.06;
+    return Math.max(0, score);
   }
 
   function selectLyricsRecord(records, meta) {
     if (!Array.isArray(records)) return null;
-    let best = null;
-    let bestScore = 0.72;
-    for (const record of records.slice(0, 20)) {
+    let best = null, bestScore = 0.72;
+    for (const record of records.slice(0, 60)) {
       if (!record || (!record.instrumental && !record.syncedLyrics && !record.plainLyrics)) continue;
       const score = scoreLyricsRecord(record, meta);
-      if (score >= bestScore) {
-        best = record;
-        bestScore = score;
-      }
+      if (score > bestScore || (!best && score === bestScore)) { best = record; bestScore = score; }
     }
     return best;
+  }
+
+  const stamps = (text) => (String(text || '').match(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/g) || []).length;
+  const isSynced = (text) => stamps(text) >= 2;
+  const withoutTimes = (text) => String(text || '').replace(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]|<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>/g, '')
+    .split('\n').map((line) => line.trim()).join('\n').trim();
+  /** Letra de um registro, sem os tempos quando eles são de outra gravação. */
+  function recordText(record, meta) {
+    if (!record || record.instrumental) return null;
+    if (usableSync(record, meta)) return record.syncedLyrics;
+    return record.plainLyrics || (record.syncedLyrics ? withoutTimes(record.syncedLyrics) : null);
+  }
+  /** As duas letras são da mesma música? Evita trocar o texto do usuário pelo de outra. */
+  function sameText(left, right) {
+    const words = (text) => new Set(plain(withoutTimes(text)).split(' ').filter((word) => word.length > 2));
+    const a = words(left), b = words(right);
+    if (!a.size || !b.size) return false;
+    let shared = 0;
+    for (const word of a) if (b.has(word)) shared++;
+    return shared / Math.min(a.size, b.size) >= 0.6;
+  }
+
+  /** Letra gravada nas tags. O music-metadata devolve objetos, com os tempos separados do texto. */
+  function fromTags(tags) {
+    let text = '';
+    for (const tag of Array.isArray(tags) ? tags : []) {
+      if (typeof tag === 'string') { if (isSynced(tag)) return tag; text ||= tag.trim(); continue; }
+      const rows = (Array.isArray(tag?.syncText) ? tag.syncText : []).filter((row) => Number.isFinite(row?.timestamp) && row.timestamp >= 0);
+      if (rows.length >= 2 && tag.timeStampFormat === 2) {
+        return rows.map(({ timestamp, text: line }) => {
+          const ms = Math.round(timestamp), pad = (n, size = 2) => String(n).padStart(size, '0');
+          return `[${pad(Math.floor(ms / 60_000))}:${pad(Math.floor(ms / 1000) % 60)}.${pad(ms % 1000, 3)}]${String(line || '').trim()}`;
+        }).join('\n');
+      }
+      if (typeof tag?.text === 'string') { if (isSynced(tag.text)) return tag.text; text ||= tag.text.trim(); }
+    }
+    return text;
   }
 
   function createLyricsLookup({ fetchOnline, userAgent, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
     if (typeof fetchOnline !== 'function') throw new TypeError('fetchOnline is required');
     const headers = { 'User-Agent': String(userAgent || 'Cobre Desktop') };
+    const query = values => new URLSearchParams(Object.entries(values).filter(([, value]) => value)).toString();
 
-    return async function lookupLyrics(meta) {
-      if (!meta?.title || !meta?.artist) return null;
+    function session() {
       let retriedRateLimit = false;
-      let hadUsableResponse = false;
       const deadline = Date.now() + 24_000;
-      const request = async (url) => {
+      const state = { usable: false };
+      state.request = async (url) => {
         const remaining = deadline - Date.now();
-        if (remaining <= 0) return { kind: 'unavailable' };
+        if (remaining <= 0) return null;
         let response;
         try { response = await fetchOnline(url, { headers, timeoutMs: Math.min(8000, remaining) }); }
-        catch { return { kind: 'unavailable' }; }
+        catch { return null; }
         if (response.status === 429 && !retriedRateLimit) {
           retriedRateLimit = true;
           const retryAfter = Number(response.headers?.get?.('retry-after'));
           const delay = Math.max(250, Math.min(3000, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000));
           await wait(Math.min(delay, Math.max(0, deadline - Date.now())));
           const retryBudget = deadline - Date.now();
-          if (retryBudget <= 0) return { kind: 'unavailable' };
+          if (retryBudget <= 0) return null;
           try { response = await fetchOnline(url, { headers, timeoutMs: Math.min(8000, retryBudget) }); }
-          catch { return { kind: 'unavailable' }; }
+          catch { return null; }
         }
-        if (response.status === 404) {
-          hadUsableResponse = true;
-          return { kind: 'missing' };
-        }
-        if (!response.ok) return { kind: 'unavailable' };
+        if (response.status === 404) { state.usable = true; return []; }
+        if (!response.ok) return null;
         try {
           const data = await response.json();
-          hadUsableResponse = true;
-          return { kind: 'ok', data };
-        } catch { return { kind: 'unavailable' }; }
+          state.usable = true;
+          return Array.isArray(data) ? data : [data];
+        } catch { return null; }
       };
-      const query = values => new URLSearchParams(values).toString();
-      const getLyrics = (records) => {
-        const record = selectLyricsRecord(records, meta);
-        if (!record) return null;
-        if (record.instrumental) return false;
-        return record.syncedLyrics || record.plainLyrics || null;
+      return state;
+    }
+
+    /** Texto da letra; false quando não existe (ou é instrumental); null quando não deu para consultar. */
+    async function lookup(meta) {
+      if (!meta?.title || !meta?.artist) return null;
+      const online = session();
+      const found = [];
+      const settled = () => {
+        const best = selectLyricsRecord(found, meta);
+        return best && (best.instrumental || usableSync(best, meta)) ? best : null;
       };
-
-      const exact = await request('https://lrclib.net/api/get?' + query({
-        artist_name: meta.artist,
-        track_name: meta.title,
-        album_name: meta.album || '',
-        duration: Math.round(Number(meta.dur) || 0)
-      }));
-      if (exact.kind === 'ok') {
-        const lyrics = getLyrics([exact.data]);
-        if (lyrics !== null) return lyrics;
+      const title = cleanTitle(meta.title), artist = primaryArtist(meta.artist), duration = Math.round(Number(meta.dur) || 0);
+      const urls = [
+        'https://lrclib.net/api/get?' + query({ artist_name: meta.artist, track_name: meta.title, album_name: meta.album,
+          duration: duration >= 1 && duration <= 3600 ? duration : '' }),
+        // sem o álbum: a mesma gravação costuma estar cadastrada pela coletânea ou pelo single
+        'https://lrclib.net/api/search?' + query({ track_name: title, artist_name: artist }),
+        'https://lrclib.net/api/search?' + query({ q: `${title} ${artist}` }),
+      ];
+      for (const url of urls) {
+        found.push(...await online.request(url) || []);
+        const best = settled();
+        if (best) return recordText(best, meta) || false;
       }
+      const best = selectLyricsRecord(found, meta);
+      if (best) return recordText(best, meta) || false;
+      return online.usable ? false : null;
+    }
 
-      const structured = await request('https://lrclib.net/api/search?' + query({
-        track_name: meta.title,
-        artist_name: meta.artist,
-        album_name: meta.album || ''
-      }));
-      if (structured.kind === 'ok') {
-        const lyrics = getLyrics(structured.data);
-        if (lyrics !== null) return lyrics;
-      }
-
-      const broad = await request('https://lrclib.net/api/search?' + query({
-        q: [meta.title, meta.artist, meta.album].filter(Boolean).join(' ')
-      }));
-      if (broad.kind === 'ok') {
-        const lyrics = getLyrics(broad.data);
-        if (lyrics !== null) return lyrics;
-      }
-      return hadUsableResponse ? false : null;
+    /** Opções para a escolha manual, da mais parecida para a menos. */
+    lookup.search = async (text, meta) => {
+      const rows = await session().request('https://lrclib.net/api/search?' + query({ q: String(text || '').slice(0, 200) }));
+      if (!rows) return null;
+      return rows.filter((row) => row && (row.syncedLyrics || row.plainLyrics)).slice(0, 20).map((row) => ({
+        id: row.id, title: String(row.trackName || '').slice(0, 200), artist: String(row.artistName || '').slice(0, 200),
+        album: String(row.albumName || '').slice(0, 200), dur: Number(row.duration) || 0, synced: !!row.syncedLyrics,
+        fits: usableSync(row, meta), text: row.syncedLyrics || row.plainLyrics, score: scoreLyricsRecord(row, meta),
+      })).sort((a, b) => b.score - a.score);
     };
+    return lookup;
   }
 
-  return { normalizeTitle, tokenSimilarity, scoreLyricsRecord, selectLyricsRecord, createLyricsLookup };
+  return { cleanTitle, normalizeTitle, primaryArtist, artistSimilarity, tokenSimilarity, usableSync, recordText, scoreLyricsRecord,
+    selectLyricsRecord, isSynced, withoutTimes, sameText, fromTags, createLyricsLookup };
 })();
 
 // Dados do usuário em JSON. Gravar por cima do arquivo deixava-o pela metade se o computador desligasse no meio, e a

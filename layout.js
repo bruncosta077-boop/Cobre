@@ -203,7 +203,7 @@
     'Backup das configurações': { icon: 'box', sub: 'Recupere a biblioteca e as preferências do Cobre.',
       groups: [['Biblioteca', ['[data-act="libraryBackupExport"]', '[data-act="libraryBackupRestore"]', '[data-act="libraryMove"]']], ['Preferências', ['[data-act="backupExport"]', '[data-act="backupImport"]']]] },
     'Manutenção': { icon: 'wrench', sub: 'Ferramentas para cuidar da biblioteca e do aplicativo.',
-      groups: [['Biblioteca', ['[data-act="rescan"]', '[data-act="unhide"]', '[data-act="covers"]']], ['Aplicativo', ['[data-act="updates"]', '[data-act="health"]', '[data-act="dev"]']], ['Sobre', ['[data-act="about"]']]] },
+      groups: [['Biblioteca', ['[data-act="rescan"]', '[data-act="unhide"]', '[data-act="covers"]', '[data-act="metadata"]']], ['Aplicativo', ['[data-act="updates"]', '[data-act="health"]', '[data-act="dev"]']], ['Sobre', ['[data-act="about"]']]] },
   };
   // ações (botões data-act) viram linhas com ícone e descrição; ação desconhecida ganha só o título
   const ACT = {
@@ -219,6 +219,7 @@
     rescan: ['refresh', 'Lê a pasta de novo atrás de músicas novas, alteradas ou removidas.'],
     unhide: ['undo', 'Traz de volta as faixas que você removeu da biblioteca.'],
     covers: ['image', 'Acha capas com menos de 500 px e procura versões maiores.'],
+    metadata: ['pal', 'Procura no MusicBrainz o ano e o gênero dos álbuns que não têm.'],
     updates: ['update', 'Procura uma versão nova do Cobre.'],
     health: ['pulse', 'Versões, motor de áudio e estado da biblioteca.'],
     dev: ['code', 'Abre as ferramentas de desenvolvedor.'],
@@ -231,7 +232,7 @@
     skst: 'Como a barra de progresso é desenhada.',
     netc: 'Usa MusicBrainz, Cover Art Archive e Deezer quando o arquivo não traz capa.',
     hrc: 'Marca arquivos sem perdas de 24 bits ou com 88,2 kHz ou mais.',
-    netl: 'Procura no LRCLIB quando não há arquivo .lrc nem letra nas tags.',
+    netl: 'Procura no LRCLIB quando a música não tem letra ou a letra não tem tempo.',
     bgc: 'Fechar a janela deixa o Cobre tocando na bandeja do Windows.',
   };
   const icon = (name, cls) => `<svg${cls ? ` class="${cls}"` : ''} aria-hidden="true"><use href="#i-${name}"/></svg>`;
