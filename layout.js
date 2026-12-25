@@ -195,7 +195,7 @@
     'Aparência': { icon: 'pal', sub: 'Tema, cor de destaque e o jeito da tela Tocando agora.',
       groups: [['Tema', ['#thsel']], ['Cor de destaque', ['[data-acc]']], ['Interface', ['#zs']], ['Biblioteca', ['#album-layout']], ['Tocando agora', ['#vzsel', '#skst', '#clkc', '#vu2c']]] },
     'Biblioteca': { icon: 'album', sub: 'Capas, fotos e selos da sua coleção.',
-      groups: [['Da internet', ['#netc', '#phc']], ['Exibição', ['#hrc']], ['Capas', ['[data-act="covreset"]']]] },
+      groups: [['Da internet', ['#netc', '#phc']], ['Pasta', ['#wtc']], ['Exibição', ['#hrc']], ['Capas', ['[data-act="covreset"]']]] },
     'Letras': { icon: 'lyr', sub: 'Onde buscar a letra e como ela aparece.',
       groups: [['Busca', ['#netl']], ['Aparência da letra', ['#nply', '.ly-preview', '#lyst', '#lysz']]] },
     'Aplicativo': { icon: 'app', sub: 'Como o Cobre se comporta no Windows.' },
@@ -231,6 +231,7 @@
     vzsel: 'O que aparece no lugar da capa na tela Tocando agora.',
     skst: 'Como a barra de progresso é desenhada.',
     netc: 'Usa MusicBrainz, Cover Art Archive e Deezer quando o arquivo não traz capa.',
+    wtc: 'Percebe quando você copia ou apaga músicas. Se a pasta fica em um pendrive, desligue antes de ejetá-lo.',
     hrc: 'Marca arquivos sem perdas de 24 bits ou com 88,2 kHz ou mais.',
     netl: 'Procura no LRCLIB quando a música não tem letra ou a letra não tem tempo.',
     bgc: 'Fechar a janela deixa o Cobre tocando na bandeja do Windows.',
@@ -478,7 +479,7 @@
   $('#pop').addEventListener('input', (e) => { if (e.target.id === 'acc-custom') setAccent(accentPair(e.target.value).join('|')); });
 
   // ---- Som (equalizador e áudio) e ajustes do vinil
-  const SOUND = [['Tonalidade', ['#ftmp', '#fhp', '#flp']], ['Reprodução', ['#ftr', '#fcf', '#frate', '#fcrk']], ['Espaço', ['#fbal', '#fmono']], ['Medidores', ['#fvu']], ['Valvulado', ['#tbon', '#tbdr']]];
+  const SOUND = [['Tonalidade', ['#ftmp', '#fhp', '#flp']], ['Reprodução', ['#ftr', '#flv', '#fcf', '#frate', '#fcrk']], ['Espaço', ['#fbal', '#fmono']], ['Medidores', ['#fvu']], ['Valvulado', ['#tbon', '#tbdr']]];
   function buildSound(pop) {
     const kids = [...pop.children];
     const head = kids.find((n) => n.matches('.ph'));

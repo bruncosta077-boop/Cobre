@@ -2,6 +2,16 @@
 
 Atualizado em 2026-12-25. As notas de cada versão ficam no [histórico](CHANGELOG.md); a visão dos quatro aplicativos, em [Estado do ecossistema](https://github.com/bruncosta077-boop/Cobre-Server/blob/main/docs/ESTADO-ECOSSISTEMA.md).
 
+## Feito na 3.46.0
+
+| Área | O que mudou |
+| --- | --- |
+| Volume | Volume igual por música ou por álbum. Usa a marca do arquivo ou a medição feita durante a reprodução. |
+| Last.fm | Fila em disco: a audição só sai depois da confirmação, então ficar sem internet não perde nada. |
+| Biblioteca | A pasta é acompanhada enquanto o Cobre está aberto, sem interromper a fila nem a tela. |
+
+A medição de volume foi comparada com a do FFmpeg no mesmo áudio: −10,4 contra −10,3 LUFS. O uso de memória não aumentou no teste da 3.45.0.
+
 ## Feito na 3.45.0
 
 | Área | O que mudou |
@@ -29,11 +39,11 @@ Medido em Linux, sem placa de vídeo. No Windows os números serão outros.
 
 ## A validar
 
-- Usar a 3.45.0 em um computador com Windows: atualização por cima, letras, capas e uso de memória no Gerenciador de Tarefas.
+- Usar a 3.46.0 em um computador com Windows: atualização por cima, letras, capas e uso de memória no Gerenciador de Tarefas.
+- Na 3.46.0: volume igual na saída exclusiva, envio real ao Last.fm e pasta em unidade de rede ou pendrive.
 - Conferir a busca de letras e metadados com uma biblioteca real. Os testes usaram respostas simuladas do LRCLIB e do MusicBrainz.
 
 ## Próximas ideias
 
-- Fila offline do Last.fm: guardar o que tocou sem internet e enviar depois.
 - Identificar músicas sem tags pelo som (AcoustID). Precisa de uma chave gratuita do serviço.
 - Reduzir os cerca de 300 MB do aplicativo recém-aberto. A maior parte é do Electron.

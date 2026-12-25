@@ -23,7 +23,7 @@ test('exclusive PCM transport preserves stereo channel order in bounded packets'
   }
   vm.runInNewContext(fs.readFileSync(require.resolve('./exclusive-worklet'), 'utf8'), {
     AudioWorkletProcessor: Base,
-    registerProcessor: (_name, value) => { Processor = value; },
+    registerProcessor: (name, value) => { if (name === 'cobre-exclusive-output') Processor = value; },
     Float32Array,
   });
   const processor = new Processor();

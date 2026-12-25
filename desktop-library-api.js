@@ -9,6 +9,27 @@ function foldName(value) {
   return key || text.trim();
 }
 // Lê LRC (inclusive [offset:], tempos por palavra e várias marcas na mesma linha) ou texto simples.
+/** Volume integrado em LUFS (ITU-R BS.1770) a partir da energia de cada 100 ms, com os dois cortes de silêncio. */
+function integratedLoudness(energies) {
+  const blocks = [];
+  for (let i = 3; i < energies.length; i++) blocks.push((energies[i] + energies[i - 1] + energies[i - 2] + energies[i - 3]) / 4);
+  const loudness = (energy) => -0.691 + 10 * Math.log10(energy);
+  const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const audible = blocks.filter((energy) => energy > 0 && loudness(energy) > -70);
+  if (!audible.length) return null;
+  const limit = loudness(mean(audible)) - 10;
+  return loudness(mean(audible.filter((energy) => loudness(energy) > limit)));
+}
+/** Multiplicador de volume da faixa. Só aumenta até onde o pico permite, para não distorcer. */
+function levelGain(info, mode) {
+  if (!info || (mode !== 'track' && mode !== 'album')) return 1;
+  const useAlbum = Number.isFinite(info.album) && (mode === 'album' || !Number.isFinite(info.track));
+  const db = useAlbum ? info.album : info.track, peak = useAlbum ? info.albumPeak : info.trackPeak;
+  if (!Number.isFinite(db)) return Number.isFinite(info.guess) ? Math.min(1, 10 ** (info.guess / 20)) : 1;
+  const gain = 10 ** (Math.max(-30, Math.min(15, db)) / 20);
+  return gain <= 1 ? gain : Math.min(gain, Math.max(1, peak > 0 ? 1 / peak : 1));
+}
+
 function parseLyrics(text) {
   const timed = [], plain = [];
   const offset = Number(/^\s*\[offset:\s*([+-]?\d{1,6})\s*\]/im.exec(text || '')?.[1]) || 0;
@@ -129,6 +150,7 @@ if (typeof module === 'undefined' || !module.exports) {
   window.CobreCatalogEditions = { matchEditions };
   window.CobreNames = { foldName };
   window.CobreLyrics = { parseLyrics };
+  window.CobreLoudness = { integratedLoudness, levelGain };
   return;
 }
 
@@ -387,7 +409,7 @@ const topGenre = (rows) => {
 };
 
 module.exports = {
-  foldName, parseLyrics, matchingReleases, matchingReleaseGroup, topGenre,
+  foldName, parseLyrics, integratedLoudness, levelGain, matchingReleases, matchingReleaseGroup, topGenre,
   ...smartPlaylists,
   matchEditions,
   albumEditionId, discNumberFromFolder, publicLibraryTrack, publicLibraryPlaylists, desktopAudioHeaders,

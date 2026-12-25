@@ -1,5 +1,24 @@
 # Histórico de versões — Cobre Desktop
 
+## 3.46.0 — Volume igual, Last.fm sem perdas e pasta atualizada
+
+**Volume igual entre as músicas**
+
+- Ligue em **Som → Volume igual entre as músicas**. **Por música** iguala todas; **Por álbum** mantém a diferença entre as faixas do mesmo disco. Vem desligado.
+- O Cobre usa a marca de volume do arquivo (ReplayGain ou R128). Sem ela, mede enquanto a música toca e acerta a partir da próxima vez; na primeira, usa uma estimativa.
+- Músicas baixas só sobem até onde não distorcem. Vale também para a saída exclusiva, e **Caminho do áudio** mostra o ajuste.
+- A medição não lê o arquivo de novo nem guarda áudio na memória.
+
+**Last.fm**
+
+- Uma audição só sai da fila depois que o Last.fm confirma. Sem internet, ela fica guardada e é enviada quando a conexão volta, até o limite de 14 dias do Last.fm. Antes, ela se perdia sem aviso.
+- A janela do Last.fm mostra quantas audições aguardam o envio e avisa se a sessão expirou.
+
+**Biblioteca**
+
+- Músicas copiadas para a pasta aparecem sozinhas, e as apagadas somem. O álbum aberto, a fila e a reprodução não são interrompidos.
+- Para desligar: **Preferências → Biblioteca → Mostrar músicas novas automaticamente**. Desligue antes de ejetar um pendrive com a sua pasta.
+
 ## 3.45.0 — Letras, metadados e playlists em M3U8
 
 **Letras**

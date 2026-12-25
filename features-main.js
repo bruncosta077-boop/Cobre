@@ -6,7 +6,7 @@ const { createDesktopPairingUri } = require('./desktop-pairing-qr');
 const { createDiscoveryService, findTailscaleIPv4 } = require('./desktop-discovery');
 const { sendAudioRange } = require('./byte-range');
 const { createHostGrantAuthorizer } = require('./host-grant-access');
-const { jsonFiles } = require('./track-ids');
+const { jsonFiles, createScrobbleQueue, scrobbleResult } = require('./track-ids');
 const { foldName, matchingReleaseGroup, topGenre, smartPlaylistState, publicLibraryPlaylists, serializeLibraryCatalog, catalogChanges, matchesCatalogRevision, desktopAudioHeaders, albumRepair: repair } = require('./desktop-library-api');
 module.exports = function (X) {
   const { app, ipcMain, BrowserWindow, dialog, clipboard, nativeImage, screen, path, fs, crypto, mm, pathToFileURL, getWin, fromPlayer, H } = X;
@@ -184,18 +184,43 @@ module.exports = function (X) {
     const r = await fetchOnline('https://ws.audioscrobbler.com/2.0/', { method: 'POST', headers: { 'User-Agent': 'Cobre' }, body: new URLSearchParams({ ...params, api_sig: sig, format: 'json' }) });
     return r.json();
   };
-  ipcMain.handle('lfStatus', () => { const s = readJ('lastfm.json', {}); return { connected: !!s.sk, user: s.user || '' }; });
+  let lfExpired = false, lfRetry = null, lfWait = 0;
+  const scrobbles = createScrobbleQueue({
+    load: () => readJ('lastfm-fila.json', []), save: (rows) => jsonFiles.save(ud('lastfm-fila.json'), rows),
+    send: async (rows) => {
+      const s = readJ('lastfm.json', {});
+      if (!s.sk) return 'session';
+      const params = { method: 'track.scrobble', api_key: s.key, sk: s.sk };
+      rows.forEach((row, i) => { params[`artist[${i}]`] = row.artist; params[`track[${i}]`] = row.track; params[`timestamp[${i}]`] = String(row.ts); if (row.album) params[`album[${i}]`] = row.album; });
+      try { return scrobbleResult(await lfCall(params, s.secret)); } catch { return 'retry'; }
+    },
+  });
+  /** Envia o que está guardado. Sem internet, tenta de novo em 1, 2, 4... até 30 minutos. */
+  async function sendScrobbles() {
+    clearTimeout(lfRetry); lfRetry = null;
+    const { sk, user } = readJ('lastfm.json', {});
+    if (!sk || !scrobbles.pending(user)) return;
+    const result = await scrobbles.flush(user);
+    lfExpired = result === 'session';
+    if (result !== 'retry') { lfWait = 0; return; }
+    lfWait = Math.min(30, lfWait * 2 || 1);
+    clearTimeout(lfRetry);
+    lfRetry = setTimeout(() => void sendScrobbles(), lfWait * 60_000); lfRetry.unref?.();
+  }
+  setTimeout(() => void sendScrobbles(), 15_000).unref?.();
+  ipcMain.handle('lfStatus', () => { const s = readJ('lastfm.json', {}); return { connected: !!s.sk, user: s.user || '', pending: s.sk ? scrobbles.pending(s.user) : 0, expired: lfExpired }; });
   ipcMain.handle('lfAuth', async (_e, { key, secret, user, pass }) => {
     try {
       const j = await lfCall({ method: 'auth.getMobileSession', api_key: key, username: user, password: pass }, secret);
       if (!j.session) return { ok: false, error: j.message || 'Falha ao conectar' };
       writeJ('lastfm.json', { key, secret, user: j.session.name, sk: j.session.key });
+      lfExpired = false; lfWait = 0; void sendScrobbles();
       return { ok: true, user: j.session.name };
     } catch (e) { return { ok: false, error: String(e.message || e) }; }
   });
   ipcMain.handle('lfOff', () => { writeJ('lastfm.json', {}); return true; });
   ipcMain.handle('lfNow', async (_e, t) => { const s = readJ('lastfm.json', {}); if (!s.sk) return false; try { await lfCall({ method: 'track.updateNowPlaying', artist: t.artist, track: t.track, album: t.album || '', api_key: s.key, sk: s.sk }, s.secret); } catch {} return true; });
-  ipcMain.handle('lfScrobble', async (_e, t) => { const s = readJ('lastfm.json', {}); if (!s.sk) return false; try { await lfCall({ method: 'track.scrobble', artist: t.artist, track: t.track, album: t.album || '', timestamp: String(t.ts), api_key: s.key, sk: s.sk }, s.secret); } catch {} return true; });
+  ipcMain.handle('lfScrobble', async (_e, t) => { const s = readJ('lastfm.json', {}); if (!s.sk || !scrobbles.add(s.user, t || {})) return false; await sendScrobbles(); return true; });
 
   // ---------- IA (API da Anthropic, com a chave do usuário)
   ipcMain.handle('aiAsk', async (_e, { prompt, catalog }) => {
